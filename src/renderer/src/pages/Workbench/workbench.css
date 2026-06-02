@@ -1,0 +1,40 @@
+/* Table Workbench styling. Uses Radix gray/accent scale tokens so it tracks the
+   indigo/slate theme and flips with light/dark, matching the EdgarTools page. */
+
+/* A monospaced expression / trace block (numbers intact, scrolls horizontally). */
+.wb-mono {
+  display: block;
+  white-space: pre;
+  overflow-x: auto;
+  padding: var(--space-3);
+  background: var(--gray-a2);
+  border-left: 3px solid var(--accent-a6);
+  border-radius: var(--radius-2);
+  font-family: var(--code-font-family, monospace);
+  font-size: var(--font-size-1);
+  line-height: 1.5;
+  color: var(--gray-11);
+}
+
+/* A selectable statement row: pointer + hover affordance. */
+.wb-row {
+  cursor: pointer;
+}
+.wb-row:hover {
+  background: var(--gray-a3);
+}
+.wb-row[data-selected='true'] {
+  background: var(--accent-a3);
+}
+
+/* A non-selectable (null-valued / dimension) row reads muted and inert. */
+.wb-row-inert {
+  cursor: default;
+  opacity: 0.7;
+}
+
+/* The big formatted result number in the inspection node. */
+.wb-result-value {
+  font-family: var(--code-font-family, monospace);
+  font-variant-numeric: tabular-nums;
+}

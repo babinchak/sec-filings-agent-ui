@@ -1,0 +1,136 @@
+// React Query hooks for the Retrieval Lab. All sidecar traffic goes
+// renderer -> window.api (preload) -> IPC -> main -> loopback HTTP. These hooks
+// own the sidecar lifecycle status, the retrieval env/index inventory query,
+// and the build / delete / search / embed mutations — each strongly typed to
+// the RetrievalApi DTOs in @shared/ipc.
+
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+  type UseQueryResult
+} from '@tanstack/react-query'
+import type {
+  FilingRef,
+  RetrievalBuildResult,
+  RetrievalEnvStatus,
+  RetrievalQueryEmbedding,
+  RetrievalSearchResult,
+  SidecarStatus
+} from '@shared/ipc'
+
+const SIDECAR_STATUS_KEY = ['retrieval', 'sidecar', 'status'] as const
+const RETRIEVAL_STATUS_KEY = ['retrieval', 'status'] as const
+
+/** Build a FilingRef from the lifted target state. Form defaults to 10-K. */
+export function toFilingRef(ticker: string, fiscalYear: number): FilingRef {
+  return { ticker: ticker.trim().toUpperCase(), fiscalYear, form: '10-K' }
+}
+
+/**
+ * Poll the sidecar status. Keep polling (every 1.5s) while the process is still
+ * coming up; stop once it has settled into a terminal state (ready/error/stopped).
+ */
+export function useSidecarStatus(): UseQueryResult<SidecarStatus> {
+  return useQuery({
+    queryKey: SIDECAR_STATUS_KEY,
+    queryFn: () => window.api.sidecar.status(),
+    refetchInterval: (query) => {
+      const state = query.state.data?.state
+      return state === 'ready' || state === 'error' ? false : 1500
+    }
+  })
+}
+
+/** Start the sidecar, then invalidate the status query so the strip updates. */
+export function useStartSidecar(): UseMutationResult<SidecarStatus, Error, void> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => window.api.sidecar.start(),
+    onSuccess: () => qc.invalidateQueries({ queryKey: SIDECAR_STATUS_KEY })
+  })
+}
+
+/**
+ * The retrieval environment snapshot: embed model/dim, index dir, whether the
+ * Voyage key is set, and the inventory of already-built indexes. Only fetched
+ * once the sidecar is ready (gated by `enabled`).
+ */
+export function useRetrievalStatus(enabled: boolean): UseQueryResult<RetrievalEnvStatus> {
+  return useQuery({
+    queryKey: RETRIEVAL_STATUS_KEY,
+    queryFn: () => window.api.retrieval.status(),
+    enabled
+  })
+}
+
+/** Build / rebuild a per-filing index, then refresh the env/index inventory. */
+export function useBuildIndex(): UseMutationResult<
+  RetrievalBuildResult,
+  Error,
+  FilingRef & { rebuild?: boolean }
+> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: FilingRef & { rebuild?: boolean }) =>
+      window.api.retrieval.buildIndex(input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RETRIEVAL_STATUS_KEY })
+  })
+}
+
+/** Delete a persisted index, then refresh the env/index inventory. */
+export function useDeleteIndex(): UseMutationResult<{ deleted: boolean }, Error, FilingRef> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (ref: FilingRef) => window.api.retrieval.deleteIndex(ref),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RETRIEVAL_STATUS_KEY })
+  })
+}
+
+/** The tunable fusion knobs that make retrieval ablatable. */
+export interface SearchKnobs {
+  topK: number
+  candidateK: number
+  rrfK: number
+  denseWeight: number
+  lexicalWeight: number
+}
+
+/** Contract defaults for the fusion knobs (see RetrievalApi.search optionals). */
+export const DEFAULT_KNOBS: SearchKnobs = {
+  topK: 8,
+  candidateK: 30,
+  rrfK: 60,
+  denseWeight: 1,
+  lexicalWeight: 1
+}
+
+export interface SearchInput {
+  ref: FilingRef
+  query: string
+  knobs: SearchKnobs
+}
+
+/** Run a hybrid search over a built index with the supplied knobs. */
+export function useSearch(): UseMutationResult<RetrievalSearchResult, Error, SearchInput> {
+  return useMutation({
+    mutationFn: ({ ref, query, knobs }: SearchInput) =>
+      window.api.retrieval.search({
+        ...ref,
+        query,
+        topK: knobs.topK,
+        candidateK: knobs.candidateK,
+        rrfK: knobs.rrfK,
+        denseWeight: knobs.denseWeight,
+        lexicalWeight: knobs.lexicalWeight
+      })
+  })
+}
+
+/** Embed a query WITHOUT searching — the "inspect query embedding" action. */
+export function useEmbedQuery(): UseMutationResult<RetrievalQueryEmbedding, Error, string> {
+  return useMutation({
+    mutationFn: (query: string) => window.api.retrieval.embedQuery({ query })
+  })
+}

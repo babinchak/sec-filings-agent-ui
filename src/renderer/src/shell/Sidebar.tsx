@@ -1,12 +1,20 @@
 import { Box, Flex, ScrollArea, Text } from '@radix-ui/themes'
 import { NavLink } from 'react-router-dom'
-import { BarChartIcon, MagnifyingGlassIcon, FileTextIcon } from '@radix-ui/react-icons'
+import {
+  BarChartIcon,
+  MagnifyingGlassIcon,
+  FileTextIcon,
+  TableIcon,
+  LayersIcon
+} from '@radix-ui/react-icons'
 import type { ReactNode } from 'react'
 import './sidebar.css'
 
 const NAV = [
   { to: '/financebench', label: 'FinanceBench', icon: <BarChartIcon /> },
   { to: '/edgar-tools', label: 'EDGAR Tools', icon: <MagnifyingGlassIcon /> },
+  { to: '/workbench', label: 'Workbench', icon: <TableIcon /> },
+  { to: '/retrieval', label: 'Retrieval Lab', icon: <LayersIcon /> },
   { to: '/filings', label: 'SEC Filings', icon: <FileTextIcon /> }
 ]
 

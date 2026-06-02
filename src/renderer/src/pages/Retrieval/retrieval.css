@@ -1,0 +1,29 @@
+/* Retrieval Lab styling. Uses Radix gray/accent scale tokens so it tracks the
+   indigo/slate theme and flips with light/dark — no hard-coded colors. */
+
+/* Monospace embedding-preview cells: fixed width so the leading dimensions
+   line up like a sparkline of numbers. */
+.rl-embed-cell {
+  min-width: 64px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The per-hit ranker provenance table sits inside a hit card; keep it compact
+   and let it shrink rather than push the card wide. */
+.rl-ranker-table {
+  max-width: 360px;
+}
+.rl-ranker-table td,
+.rl-ranker-table th {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Chunk text: preserve the chunker's whitespace/newlines but wrap long lines. */
+.rl-chunk-text {
+  display: block;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.55;
+  color: var(--gray-12);
+}
