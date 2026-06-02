@@ -4,9 +4,19 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { IpcChannels } from '../shared/ipc'
 import { getKeyStatus, setSecret } from './services/secrets'
-import { getEdgarIdentity, getEngineDir, setEngineDir, importEnv } from './services/config'
+import {
+  getEdgarIdentity,
+  getEngineDir,
+  setEngineDir,
+  getPythonPath,
+  setPythonPath,
+  importEnv
+} from './services/config'
 import * as financebench from './services/financebench'
 import * as edgar from './services/edgar'
+import * as sidecar from './services/sidecar'
+import * as edgarLive from './services/edgarLive'
+import type { FilingRef, StatementKind } from '../shared/ipc'
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -47,6 +57,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.app.getEdgarIdentity, () => getEdgarIdentity())
   ipcMain.handle(IpcChannels.app.getEngineDir, () => getEngineDir())
   ipcMain.handle(IpcChannels.app.setEngineDir, (_e, dir: string) => setEngineDir(dir))
+  ipcMain.handle(IpcChannels.app.getPythonPath, () => getPythonPath())
+  ipcMain.handle(IpcChannels.app.setPythonPath, (_e, path: string) => setPythonPath(path))
   ipcMain.handle(IpcChannels.app.setSecret, (_e, key: string, value: string) =>
     setSecret(key, value)
   )
@@ -71,6 +83,64 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.edgar.filingDocs, (_e, opts: { cik: string; accession: string }) =>
     edgar.getFilingDocuments(opts)
   )
+
+  // --- python sidecar lifecycle -----------------------------------------
+  ipcMain.handle(IpcChannels.sidecar.status, () => sidecar.getSidecarStatus())
+  ipcMain.handle(IpcChannels.sidecar.start, () => sidecar.startSidecar())
+  ipcMain.handle(IpcChannels.sidecar.stop, () => sidecar.stopSidecar())
+
+  // --- edgar live (edgartools via the sidecar) ---------------------------
+  ipcMain.handle(IpcChannels.edgarLive.listFilings, (_e, ref: FilingRef & { years?: number[] }) =>
+    edgarLive.listFilings(ref)
+  )
+  ipcMain.handle(IpcChannels.edgarLive.resolveFiling, (_e, ref: FilingRef) =>
+    edgarLive.resolveFiling(ref)
+  )
+  ipcMain.handle(IpcChannels.edgarLive.metadata, (_e, ref: FilingRef) => edgarLive.metadata(ref))
+  ipcMain.handle(IpcChannels.edgarLive.renderSummary, (_e, ref: FilingRef) =>
+    edgarLive.renderSummary(ref)
+  )
+  ipcMain.handle(IpcChannels.edgarLive.sections, (_e, ref: FilingRef) => edgarLive.sections(ref))
+  ipcMain.handle(IpcChannels.edgarLive.items, (_e, ref: FilingRef) => edgarLive.items(ref))
+  ipcMain.handle(IpcChannels.edgarLive.item, (_e, ref: FilingRef & { label: string }) =>
+    edgarLive.item(ref)
+  )
+  ipcMain.handle(IpcChannels.edgarLive.structure, (_e, ref: FilingRef) => edgarLive.structure(ref))
+  ipcMain.handle(IpcChannels.edgarLive.grep, (_e, ref: FilingRef & { query: string }) =>
+    edgarLive.grep(ref)
+  )
+  ipcMain.handle(
+    IpcChannels.edgarLive.financials,
+    (_e, ref: FilingRef & { statement: StatementKind }) => edgarLive.financials(ref)
+  )
+  ipcMain.handle(IpcChannels.edgarLive.lineItemMargin, (_e, ref: FilingRef) =>
+    edgarLive.lineItemMargin(ref)
+  )
+  ipcMain.handle(IpcChannels.edgarLive.totals, (_e, ref: FilingRef) => edgarLive.totals(ref))
+  ipcMain.handle(
+    IpcChannels.edgarLive.xbrlQuery,
+    (
+      _e,
+      ref: FilingRef & {
+        concept?: string
+        label?: string
+        exact?: boolean
+        dimension?: string
+        periodEnd?: string
+      }
+    ) => edgarLive.xbrlQuery(ref)
+  )
+  ipcMain.handle(IpcChannels.edgarLive.chunkStats, (_e, ref: FilingRef) =>
+    edgarLive.chunkStats(ref)
+  )
+  ipcMain.handle(IpcChannels.edgarLive.tableMarkdown, (_e, ref: FilingRef) =>
+    edgarLive.tableMarkdown(ref)
+  )
+  ipcMain.handle(IpcChannels.edgarLive.context, (_e, ref: FilingRef) => edgarLive.context(ref))
+  ipcMain.handle(
+    IpcChannels.edgarLive.search,
+    (_e, opts: { query: string; forms?: string; limit?: number }) => edgarLive.search(opts)
+  )
 }
 
 app.whenReady().then(() => {
@@ -87,6 +157,11 @@ app.whenReady().then(() => {
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+// Never orphan the Python sidecar: kill it as the app tears down.
+app.on('will-quit', () => {
+  sidecar.stopSidecar()
 })
 
 app.on('window-all-closed', () => {

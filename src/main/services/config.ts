@@ -11,8 +11,15 @@ import { SECRET_KEYS } from '../../shared/ipc'
 const DEFAULT_ENGINE_DIR = 'C:/Users/conne/dev/sec-filings-agent'
 const DEFAULT_EDGAR_IDENTITY = 'Conner Babinchak <connerbabs@gmail.com>'
 
+/** Default sidecar interpreter = the uv-provisioned venv under <cwd>/sidecar. */
+function defaultPythonPath(): string {
+  return join(process.cwd(), 'sidecar', '.venv', 'Scripts', 'python.exe')
+}
+
 interface AppConfig {
   engineDir: string
+  /** Optional override for the Python sidecar interpreter (defaults to the venv). */
+  pythonPath?: string
 }
 
 function configPath(): string {
@@ -25,7 +32,11 @@ function readConfig(): AppConfig {
     try {
       const parsed = JSON.parse(readFileSync(path, 'utf-8')) as Partial<AppConfig>
       if (parsed && typeof parsed.engineDir === 'string' && parsed.engineDir) {
-        return { engineDir: parsed.engineDir }
+        const config: AppConfig = { engineDir: parsed.engineDir }
+        if (typeof parsed.pythonPath === 'string' && parsed.pythonPath) {
+          config.pythonPath = parsed.pythonPath
+        }
+        return config
       }
     } catch {
       // fall through to default
@@ -43,9 +54,27 @@ export function getEngineDir(): string {
   return readConfig().engineDir
 }
 
-/** Persist the engine directory. */
+/** Persist the engine directory (preserving any configured python path). */
 export function setEngineDir(dir: string): void {
-  writeConfig({ engineDir: dir || DEFAULT_ENGINE_DIR })
+  const current = readConfig()
+  writeConfig({ ...current, engineDir: dir || DEFAULT_ENGINE_DIR })
+}
+
+/** The configured Python sidecar interpreter, or the default venv path when unset. */
+export function getPythonPath(): string {
+  return readConfig().pythonPath || defaultPythonPath()
+}
+
+/** Persist the Python sidecar interpreter path. Empty value resets to the default. */
+export function setPythonPath(path: string): void {
+  const current = readConfig()
+  const next: AppConfig = { ...current }
+  if (path && path.trim()) {
+    next.pythonPath = path
+  } else {
+    delete next.pythonPath
+  }
+  writeConfig(next)
 }
 
 /** The configured EDGAR identity ("Name <email>"), or "" when the user has not set one. */
