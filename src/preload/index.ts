@@ -62,7 +62,8 @@ const api: Api = {
     search: (req) => ipcRenderer.invoke(IpcChannels.retrieval.search, req),
     chunks: (ref) => ipcRenderer.invoke(IpcChannels.retrieval.chunks, ref),
     embedQuery: (input) => ipcRenderer.invoke(IpcChannels.retrieval.embedQuery, input),
-    transformQuery: (input) => ipcRenderer.invoke(IpcChannels.retrieval.transformQuery, input)
+    transformQuery: (input) => ipcRenderer.invoke(IpcChannels.retrieval.transformQuery, input),
+    judge: (req) => ipcRenderer.invoke(IpcChannels.retrieval.judge, req)
   }
 }
 

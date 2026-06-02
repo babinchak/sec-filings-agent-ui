@@ -18,7 +18,12 @@ import * as sidecar from './services/sidecar'
 import * as edgarLive from './services/edgarLive'
 import * as compute from './services/compute'
 import * as retrieval from './services/retrieval'
-import type { FilingRef, StatementKind, RetrievalQueryMode } from '../shared/ipc'
+import type {
+  FilingRef,
+  StatementKind,
+  RetrievalQueryMode,
+  RetrievalJudgeRequest
+} from '../shared/ipc'
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -189,6 +194,9 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     IpcChannels.retrieval.transformQuery,
     (_e, input: { query: string; mode: 'rewrite' | 'hyde' }) => retrieval.transformQuery(input)
+  )
+  ipcMain.handle(IpcChannels.retrieval.judge, (_e, req: RetrievalJudgeRequest) =>
+    retrieval.judge(req)
   )
 }
 

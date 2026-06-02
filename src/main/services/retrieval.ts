@@ -5,6 +5,8 @@ import type {
   RetrievalChunk,
   RetrievalEnvStatus,
   RetrievalIndexInfo,
+  RetrievalJudgeRequest,
+  RetrievalJudgment,
   RetrievalQueryEmbedding,
   RetrievalQueryMode,
   RetrievalSearchResult,
@@ -62,4 +64,8 @@ export function transformQuery(input: {
   mode: 'rewrite' | 'hyde'
 }): Promise<RetrievalTransform> {
   return sidecarPost<RetrievalTransform>('/retrieval/transformQuery', input)
+}
+
+export function judge(req: RetrievalJudgeRequest): Promise<RetrievalJudgment> {
+  return sidecarPost<RetrievalJudgment>('/retrieval/judge', req)
 }
