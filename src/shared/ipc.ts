@@ -456,6 +456,91 @@ export interface RetrievalEnvStatus {
 }
 
 // ---------------------------------------------------------------------------
+// Retrieval judge (an LLM-as-judge inspection overlay for the Retrieval Lab).
+// After a search, an Anthropic model reads the QUERY + the returned chunk TEXT
+// (the retrieval scores are deliberately withheld so the verdict isn't circular)
+// and grades how well each hit lines up with the query, whether the set is
+// collectively answerable, and — when a transform ran — how good the rewrite /
+// HyDE was. It measures APPARENT RELEVANCE + ANSWERABILITY, not factual
+// correctness: with no gold answer, a plausibly-relevant-but-wrong-period chunk
+// can still grade 'relevant'. Treat it as an intuition aid, not ground truth.
+// retrieval.judge maps 1:1 to POST /retrieval/judge. Needs ANTHROPIC_API_KEY.
+// ---------------------------------------------------------------------------
+
+/** Per-hit relevance verdict the judge assigns. */
+export type JudgeGrade = 'relevant' | 'partial' | 'off_topic'
+
+/** Whether the returned chunks collectively look sufficient to answer the query. */
+export type JudgeAnswerability = 'yes' | 'partial' | 'no'
+
+/** Qualitative rating for a query transform (rewrite / HyDE). */
+export type JudgeTransformQuality = 'good' | 'fair' | 'poor'
+
+/** The judge's verdict on one returned hit, aligned by rank + chunkId. */
+export interface RetrievalHitJudgment {
+  /** Matches the judged hit's final rank, for lining up with the results table. */
+  rank: number
+  chunkId: string
+  grade: JudgeGrade
+  /** One-line justification for the grade. */
+  reason: string
+}
+
+/**
+ * The judge's read on the query transform — only present when a transform ran
+ * (mode 'rewrite' | 'hyde'). For HyDE: was the hypothetical document well-formed,
+ * in the right 10-K register/shape, and free of fabricated specifics that could
+ * mislead dense retrieval? For rewrite: was intent preserved and retrievability
+ * improved?
+ */
+export interface RetrievalTransformJudgment {
+  mode: 'rewrite' | 'hyde'
+  quality: JudgeTransformQuality
+  comment: string
+}
+
+/** An LLM judge's assessment of a retrieval result (an inspection overlay). */
+export interface RetrievalJudgment {
+  query: string
+  /** The Anthropic model that produced the judgment. */
+  model: string
+  /** Overall: do the returned chunks collectively look sufficient to answer? */
+  answerable: JudgeAnswerability
+  /** Prose overall assessment of how well the results line up with the query. */
+  summary: string
+  /** What's missing to fully answer, or '' when nothing notable is missing. */
+  missing: string
+  /** Per-hit relevance grades, aligned to the judged hits by rank/chunkId. */
+  hits: RetrievalHitJudgment[]
+  /** The transform assessment, or null when the search ran raw. */
+  transform: RetrievalTransformJudgment | null
+  /** The full verdict rendered as Markdown (for copying into a reader / LLM). */
+  markdown: string
+  /** Fixed honesty note: a model opinion over apparent relevance, not correctness. */
+  caveat: string
+}
+
+/** One hit handed to the judge — chunk text + locating metadata, NO scores. */
+export interface RetrievalJudgeHit {
+  rank: number
+  chunkId: string
+  sectionPath: string[]
+  containsTable: boolean
+  text: string
+}
+
+/** The request the renderer assembles from a RetrievalSearchResult to judge it. */
+export interface RetrievalJudgeRequest {
+  query: string
+  mode: RetrievalQueryMode
+  rewritten?: string | null
+  hydeDoc?: string | null
+  hits: RetrievalJudgeHit[]
+  /** Anthropic model override (default 'claude-sonnet-4-6'). */
+  model?: string
+}
+
+// ---------------------------------------------------------------------------
 // window.api surface (the typed preload contextBridge contract)
 // ---------------------------------------------------------------------------
 
@@ -551,6 +636,13 @@ export interface RetrievalApi {
   embedQuery(input: { query: string }): Promise<RetrievalQueryEmbedding>
   /** Preview a query transform (rewrite/HyDE) without running a search. Needs the Anthropic key. */
   transformQuery(input: { query: string; mode: 'rewrite' | 'hyde' }): Promise<RetrievalTransform>
+  /**
+   * Have an LLM judge assess how well a search result lines up with the query
+   * (per-hit relevance + overall answerability) and, when a transform ran, how
+   * good the rewrite / HyDE was. Reasons over chunk TEXT only (scores withheld)
+   * — apparent relevance, not factual correctness. Needs the Anthropic key.
+   */
+  judge(req: RetrievalJudgeRequest): Promise<RetrievalJudgment>
 }
 
 export interface FinanceBenchApi {
@@ -635,7 +727,8 @@ export const IpcChannels = {
     search: 'retrieval:search',
     chunks: 'retrieval:chunks',
     embedQuery: 'retrieval:embedQuery',
-    transformQuery: 'retrieval:transformQuery'
+    transformQuery: 'retrieval:transformQuery',
+    judge: 'retrieval:judge'
   }
 } as const
 
