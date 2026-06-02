@@ -9,6 +9,12 @@ dependencies = [
     "uvicorn[standard]>=0.30.0",
     "pydantic>=2",
     "pydantic-settings>=2",
+    # Our own retrieval stack (engine is reference only): Voyage embeddings,
+    # bm25s lexical index, numpy dense store, tiktoken token counting.
+    "voyageai>=0.3.0",
+    "bm25s>=0.2.0",
+    "numpy>=1.26",
+    "tiktoken>=0.7",
 ]
 
 # This is not an installable package — uv just manages the .venv and its deps.

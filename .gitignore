@@ -14,6 +14,8 @@ out
 
 # Python sidecar — the venv is provisioned locally via `uv sync`; never commit it
 sidecar/.venv/
+# Locally-built retrieval indexes (ingested/chunked/embedded filings) — large + regenerable
+sidecar/.data/
 __pycache__/
 *.pyc
 .pytest_cache/

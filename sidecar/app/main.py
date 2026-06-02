@@ -25,6 +25,8 @@ from fastapi.responses import JSONResponse
 from . import edgar_service
 from .models import Health
 from .routes_edgar import router as edgar_router
+from .routes_compute import router as compute_router
+from .routes_retrieval import router as retrieval_router
 
 # Routes that never require the token.
 _TOKEN_EXEMPT_PATHS = {"/health"}
@@ -78,3 +80,5 @@ def health() -> Health:
 
 
 app.include_router(edgar_router)
+app.include_router(compute_router)
+app.include_router(retrieval_router)
