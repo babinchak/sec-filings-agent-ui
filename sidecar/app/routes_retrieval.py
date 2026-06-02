@@ -71,6 +71,13 @@ def transform_query(req: rm.TransformQueryRequest) -> rm.RetrievalTransform:
     return _guard(svc.transform_query, req.query, req.mode)
 
 
+@router.post("/judge", response_model=rm.RetrievalJudgment)
+def judge(req: rm.JudgeRequest) -> rm.RetrievalJudgment:
+    return _guard(
+        svc.judge, req.query, req.mode, req.rewritten, req.hydeDoc, req.hits, req.model
+    )
+
+
 @router.post("/chunks", response_model=rm.ChunksResult)
 def chunks(req: rm.ChunksRequest) -> rm.ChunksResult:
     return _guard(

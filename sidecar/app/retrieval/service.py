@@ -18,6 +18,7 @@ from .. import retrieval_models as rm
 from ..edgar_service import EdgarError
 from . import embedding as _embedding
 from . import index as _index
+from . import judge as _judge
 from . import query_transform as _query_transform
 from . import rerank as _rerank
 
@@ -223,6 +224,81 @@ def transform_query(query: str, mode: str) -> rm.RetrievalTransform:
     except ValueError as exc:
         raise RetrievalError(str(exc), 400) from exc
     return rm.RetrievalTransform(**out)
+
+
+def judge(
+    query: str,
+    mode: str,
+    rewritten: Optional[str],
+    hydeDoc: Optional[str],
+    hits: list,
+    model: Optional[str] = None,
+    *,
+    judge_fn=None,
+) -> rm.RetrievalJudgment:
+    """LLM-as-judge over a retrieval result -> ``RetrievalJudgment``.
+
+    The judge reads the query + chunk text (scores withheld) and grades apparent
+    relevance + answerability. ``hits`` is a list of ``rm.JudgeHitInput``. The
+    Anthropic key is required on the real path; ``judge_fn`` is the test seam.
+    """
+    if mode not in ("raw", "rewrite", "hyde"):
+        raise RetrievalError(
+            f"Unknown mode {mode!r}; expected 'raw', 'rewrite', or 'hyde'.",
+            400,
+        )
+    # The key is only needed on the real path; an injected judge_fn (tests) runs
+    # key-less, mirroring how query_transform/search gate their injectable seams.
+    if judge_fn is None:
+        _require_anthropic_key()
+
+    hit_dicts = [
+        {
+            "rank": h.rank,
+            "chunkId": h.chunkId,
+            "sectionPath": list(h.sectionPath),
+            "containsTable": h.containsTable,
+            "text": h.text,
+        }
+        for h in hits
+    ]
+
+    try:
+        out = _judge.judge(
+            query, mode, rewritten, hydeDoc, hit_dicts, model, judge_fn=judge_fn
+        )
+    except ValueError as exc:
+        raise RetrievalError(str(exc), 400) from exc
+
+    transform = (
+        rm.RetrievalTransformJudgment(
+            mode=out["transform"]["mode"],
+            quality=out["transform"]["quality"],
+            comment=out["transform"]["comment"],
+        )
+        if out["transform"] is not None
+        else None
+    )
+
+    return rm.RetrievalJudgment(
+        query=out["query"],
+        model=out["model"],
+        answerable=out["answerable"],
+        summary=out["summary"],
+        missing=out["missing"],
+        hits=[
+            rm.RetrievalHitJudgment(
+                rank=h["rank"],
+                chunkId=h["chunkId"],
+                grade=h["grade"],
+                reason=h["reason"],
+            )
+            for h in out["hits"]
+        ],
+        transform=transform,
+        markdown=out["markdown"],
+        caveat=out["caveat"],
+    )
 
 
 def _search_result_model(

@@ -52,6 +52,25 @@ class EmbedQueryRequest(BaseModel):
     query: str
 
 
+class JudgeHitInput(BaseModel):
+    """One hit handed to the judge — chunk text + locating metadata, NO scores."""
+
+    rank: int
+    chunkId: str
+    sectionPath: List[str]
+    containsTable: bool
+    text: str
+
+
+class JudgeRequest(BaseModel):
+    query: str
+    mode: str  # 'raw' | 'rewrite' | 'hyde'
+    rewritten: Optional[str] = None
+    hydeDoc: Optional[str] = None
+    hits: List[JudgeHitInput]
+    model: Optional[str] = None  # Anthropic model override
+
+
 # --- response models --------------------------------------------------------
 
 
@@ -150,3 +169,31 @@ class ChunksResult(BaseModel):
 
 class DeleteResult(BaseModel):
     deleted: bool
+
+
+# --- judge (LLM-as-judge inspection overlay) --------------------------------
+
+
+class RetrievalHitJudgment(BaseModel):
+    rank: int
+    chunkId: str
+    grade: str  # 'relevant' | 'partial' | 'off_topic'
+    reason: str
+
+
+class RetrievalTransformJudgment(BaseModel):
+    mode: str  # 'rewrite' | 'hyde'
+    quality: str  # 'good' | 'fair' | 'poor'
+    comment: str
+
+
+class RetrievalJudgment(BaseModel):
+    query: str
+    model: str
+    answerable: str  # 'yes' | 'partial' | 'no'
+    summary: str
+    missing: str
+    hits: List[RetrievalHitJudgment]
+    transform: Optional[RetrievalTransformJudgment] = None
+    markdown: str
+    caveat: str
