@@ -16,6 +16,8 @@ import * as financebench from './services/financebench'
 import * as edgar from './services/edgar'
 import * as sidecar from './services/sidecar'
 import * as edgarLive from './services/edgarLive'
+import * as compute from './services/compute'
+import * as retrieval from './services/retrieval'
 import type { FilingRef, StatementKind } from '../shared/ipc'
 
 function createWindow(): void {
@@ -140,6 +142,46 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     IpcChannels.edgarLive.search,
     (_e, opts: { query: string; forms?: string; limit?: number }) => edgarLive.search(opts)
+  )
+
+  // --- compute (deterministic expression evaluator) ----------------------
+  ipcMain.handle(
+    IpcChannels.compute.evaluate,
+    (_e, input: { expression: string; bindings?: Record<string, number> }) =>
+      compute.evaluate(input)
+  )
+  ipcMain.handle(IpcChannels.compute.functions, () => compute.functions())
+
+  // --- retrieval (our own hybrid retrieval stack) ------------------------
+  ipcMain.handle(IpcChannels.retrieval.status, () => retrieval.status())
+  ipcMain.handle(IpcChannels.retrieval.listIndexes, () => retrieval.listIndexes())
+  ipcMain.handle(IpcChannels.retrieval.buildIndex, (_e, ref: FilingRef & { rebuild?: boolean }) =>
+    retrieval.buildIndex(ref)
+  )
+  ipcMain.handle(IpcChannels.retrieval.deleteIndex, (_e, ref: FilingRef) =>
+    retrieval.deleteIndex(ref)
+  )
+  ipcMain.handle(
+    IpcChannels.retrieval.search,
+    (
+      _e,
+      req: FilingRef & {
+        query: string
+        topK?: number
+        candidateK?: number
+        rrfK?: number
+        denseWeight?: number
+        lexicalWeight?: number
+      }
+    ) => retrieval.search(req)
+  )
+  ipcMain.handle(
+    IpcChannels.retrieval.chunks,
+    (_e, ref: FilingRef & { item?: string; limit?: number; offset?: number }) =>
+      retrieval.chunks(ref)
+  )
+  ipcMain.handle(IpcChannels.retrieval.embedQuery, (_e, input: { query: string }) =>
+    retrieval.embedQuery(input)
   )
 }
 

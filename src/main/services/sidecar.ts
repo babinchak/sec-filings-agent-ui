@@ -5,6 +5,7 @@ import { createServer } from 'net'
 import { join } from 'path'
 import type { SidecarStatus } from '../../shared/ipc'
 import { getEdgarUserAgent, getPythonPath } from './config'
+import { getSecret } from './secrets'
 
 // Owns the lifecycle of the local Python (FastAPI/uvicorn) sidecar plus the
 // token-guarded loopback HTTP proxy main uses to reach it. The renderer never
@@ -187,7 +188,11 @@ async function doStart(): Promise<SidecarStatus> {
         env: {
           ...process.env,
           SIDECAR_TOKEN: token,
-          EDGAR_IDENTITY: edgarIdentity
+          EDGAR_IDENTITY: edgarIdentity,
+          // Our own retrieval stack embeds with Voyage. The key lives in main's
+          // encrypted store; pass it via the child env only (never logged), so
+          // the renderer and the sidecar's HTTP surface never see the raw key.
+          VOYAGE_API_KEY: getSecret('VOYAGE_API_KEY') ?? ''
         }
       }
     )

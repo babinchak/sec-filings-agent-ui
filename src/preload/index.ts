@@ -49,6 +49,19 @@ const api: Api = {
     tableMarkdown: (ref) => ipcRenderer.invoke(IpcChannels.edgarLive.tableMarkdown, ref),
     context: (ref) => ipcRenderer.invoke(IpcChannels.edgarLive.context, ref),
     search: (opts) => ipcRenderer.invoke(IpcChannels.edgarLive.search, opts)
+  },
+  compute: {
+    evaluate: (input) => ipcRenderer.invoke(IpcChannels.compute.evaluate, input),
+    functions: () => ipcRenderer.invoke(IpcChannels.compute.functions)
+  },
+  retrieval: {
+    status: () => ipcRenderer.invoke(IpcChannels.retrieval.status),
+    listIndexes: () => ipcRenderer.invoke(IpcChannels.retrieval.listIndexes),
+    buildIndex: (ref) => ipcRenderer.invoke(IpcChannels.retrieval.buildIndex, ref),
+    deleteIndex: (ref) => ipcRenderer.invoke(IpcChannels.retrieval.deleteIndex, ref),
+    search: (req) => ipcRenderer.invoke(IpcChannels.retrieval.search, req),
+    chunks: (ref) => ipcRenderer.invoke(IpcChannels.retrieval.chunks, ref),
+    embedQuery: (input) => ipcRenderer.invoke(IpcChannels.retrieval.embedQuery, input)
   }
 }
 
