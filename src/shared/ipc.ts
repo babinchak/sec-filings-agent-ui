@@ -104,6 +104,185 @@ export interface FilingDocument {
 }
 
 // ---------------------------------------------------------------------------
+// Python sidecar (FastAPI wrapping edgartools) — live EDGAR Tools capabilities.
+// The renderer never talks to the sidecar directly: it goes renderer -> IPC ->
+// main -> loopback HTTP (token-guarded), mirroring the edgar.ts proxy pattern.
+// Every edgarLive method maps 1:1 to a sidecar route `POST /edgar/<method>`
+// whose JSON body is the args object and whose JSON response is the DTO below.
+// ---------------------------------------------------------------------------
+
+/** Lifecycle state of the local Python sidecar process. */
+export type SidecarState = 'stopped' | 'starting' | 'ready' | 'error'
+
+/**
+ * Sidecar status surfaced to the renderer. Carries no secrets — `edgarIdentity`
+ * is the public "Name <email>" string the SEC asks clients to send.
+ */
+export interface SidecarStatus {
+  state: SidecarState
+  port: number | null
+  pythonPath: string | null
+  edgartoolsVersion: string | null
+  edgarIdentity: string | null
+  /** Last error message when state === 'error' (e.g. python missing, import failed). */
+  error: string | null
+}
+
+/** Identifies the target filing for a live edgartools call. `form` defaults to '10-K'. */
+export interface FilingRef {
+  ticker: string
+  fiscalYear: number
+  form?: string
+}
+
+/** Full metadata for one resolved filing (the citation fields a grounded answer needs). */
+export interface LiveFilingMeta {
+  company: string
+  cik: string
+  accessionNo: string
+  form: string
+  filingDate: string
+  periodOfReport: string
+  primaryDocument: string
+  url: string
+}
+
+/** One candidate filing returned by listFilings (before picking by period_of_report). */
+export interface LiveFilingCandidate {
+  form: string
+  accessionNo: string
+  filingDate: string
+  periodOfReport: string
+}
+
+export type RenderFormat = 'text' | 'markdown' | 'html'
+
+/** Lengths of the three raw renderings + the first markdown headings. */
+export interface LiveRenderSummary {
+  textLen: number
+  markdownLen: number
+  htmlLen: number
+  markdownHeadings: string[]
+}
+
+/** Character counts for the big narrative sections + a Business preview. */
+export interface LiveSections {
+  businessChars: number
+  riskFactorsChars: number
+  mdnaChars: number
+  businessPreview: string
+}
+
+/** The sorted-unique Item labels present in the filing. */
+export interface LiveItems {
+  items: string[]
+}
+
+/** One Item's text addressed by label (preview is capped). */
+export interface LiveItem {
+  label: string
+  length: number
+  preview: string
+}
+
+/** The inferred Parts -> Items outline, rendered to plain text. */
+export interface LiveStructure {
+  text: string
+}
+
+export interface LiveGrepMatch {
+  snippet: string
+}
+
+/** Keyword search within the one filing's prose. `matches` is capped. */
+export interface LiveGrep {
+  query: string
+  matchCount: number
+  matches: LiveGrepMatch[]
+}
+
+/** One row of a financial-statement DataFrame, projected to the requested period column. */
+export interface LiveFinancialRow {
+  label: string
+  dimension: boolean
+  value: number | null
+}
+
+export type StatementKind = 'income_statement' | 'balance_sheet' | 'cash_flow'
+
+/** A financial statement projected to label + dimension + one period column. */
+export interface LiveFinancialStatement {
+  statement: StatementKind
+  periodColumn: string
+  rows: number
+  cols: number
+  data: LiveFinancialRow[]
+}
+
+/** The derived net-profit-margin example (two grounded cells -> a ratio). */
+export interface LiveMargin {
+  periodColumn: string
+  totalRevenue: number | null
+  netIncome: number | null
+  netProfitMargin: number | null
+}
+
+/** Convenience-getter totals. `revenueGetter` exposes the bank get_revenue() gotcha. */
+export interface LiveTotals {
+  netIncome: number | null
+  totalAssets: number | null
+  totalLiabilities: number | null
+  stockholdersEquity: number | null
+  operatingCashFlow: number | null
+  revenueGetter: number | null
+}
+
+/** One XBRL fact row (concept, period, value, unit, dimension membership). */
+export interface LiveXbrlRow {
+  concept: string
+  label: string
+  value: number | null
+  periodEnd: string
+  unitRef: string | null
+  isDimensioned: boolean
+  dimensionMemberLabel: string | null
+}
+
+export interface LiveXbrlQuery {
+  rows: LiveXbrlRow[]
+}
+
+/** Table-aware chunker stats. */
+export interface LiveChunkStats {
+  chunks: number
+  avgChars: number
+  tableChunks: number
+}
+
+/** A single financial table rendered to markdown (numbers intact). */
+export interface LiveTableMarkdown {
+  markdown: string
+}
+
+/** The ~900-char LLM-ready summary header (to_context). */
+export interface LiveContext {
+  context: string
+}
+
+export interface LiveSearchHit {
+  score: number
+  form: string
+  company: string
+  filed: string
+}
+
+/** Live full-text search across all of EDGAR (search_filings). */
+export interface LiveSearch {
+  total: number
+  hits: LiveSearchHit[]
+}
+
+// ---------------------------------------------------------------------------
 // window.api surface (the typed preload contextBridge contract)
 // ---------------------------------------------------------------------------
 
@@ -112,8 +291,50 @@ export interface AppApi {
   getEdgarIdentity(): Promise<string>
   getEngineDir(): Promise<string>
   setEngineDir(dir: string): Promise<void>
+  getPythonPath(): Promise<string>
+  setPythonPath(path: string): Promise<void>
   setSecret(key: string, value: string): Promise<void>
   importEnv(path?: string): Promise<{ imported: string[] }>
+}
+
+/** Lifecycle control for the local Python sidecar. */
+export interface SidecarApi {
+  status(): Promise<SidecarStatus>
+  start(): Promise<SidecarStatus>
+  stop(): Promise<SidecarStatus>
+}
+
+/**
+ * Live edgartools capabilities, proxied through main to the sidecar. Each method
+ * maps to `POST /edgar/<method>` on the sidecar; the args object is the JSON body.
+ * Methods reject with a descriptive Error when the sidecar is not ready.
+ */
+export interface EdgarLiveApi {
+  listFilings(ref: FilingRef & { years?: number[] }): Promise<LiveFilingCandidate[]>
+  resolveFiling(ref: FilingRef): Promise<LiveFilingMeta>
+  metadata(ref: FilingRef): Promise<LiveFilingMeta>
+  renderSummary(ref: FilingRef): Promise<LiveRenderSummary>
+  sections(ref: FilingRef): Promise<LiveSections>
+  items(ref: FilingRef): Promise<LiveItems>
+  item(ref: FilingRef & { label: string }): Promise<LiveItem>
+  structure(ref: FilingRef): Promise<LiveStructure>
+  grep(ref: FilingRef & { query: string }): Promise<LiveGrep>
+  financials(ref: FilingRef & { statement: StatementKind }): Promise<LiveFinancialStatement>
+  lineItemMargin(ref: FilingRef): Promise<LiveMargin>
+  totals(ref: FilingRef): Promise<LiveTotals>
+  xbrlQuery(
+    ref: FilingRef & {
+      concept?: string
+      label?: string
+      exact?: boolean
+      dimension?: string
+      periodEnd?: string
+    }
+  ): Promise<LiveXbrlQuery>
+  chunkStats(ref: FilingRef): Promise<LiveChunkStats>
+  tableMarkdown(ref: FilingRef): Promise<LiveTableMarkdown>
+  context(ref: FilingRef): Promise<LiveContext>
+  search(opts: { query: string; forms?: string; limit?: number }): Promise<LiveSearch>
 }
 
 export interface FinanceBenchApi {
@@ -133,6 +354,8 @@ export interface Api {
   app: AppApi
   financebench: FinanceBenchApi
   edgar: EdgarApi
+  sidecar: SidecarApi
+  edgarLive: EdgarLiveApi
 }
 
 /** Canonical IPC channel names (single source of truth for main + preload). */
@@ -142,6 +365,8 @@ export const IpcChannels = {
     getEdgarIdentity: 'app:edgarIdentity',
     getEngineDir: 'app:getEngineDir',
     setEngineDir: 'app:setEngineDir',
+    getPythonPath: 'app:getPythonPath',
+    setPythonPath: 'app:setPythonPath',
     setSecret: 'app:setSecret',
     importEnv: 'app:importEnv'
   },
@@ -155,6 +380,30 @@ export const IpcChannels = {
     search: 'edgar:search',
     listFilings: 'edgar:listFilings',
     filingDocs: 'edgar:filingDocs'
+  },
+  sidecar: {
+    status: 'sidecar:status',
+    start: 'sidecar:start',
+    stop: 'sidecar:stop'
+  },
+  edgarLive: {
+    listFilings: 'edgarLive:listFilings',
+    resolveFiling: 'edgarLive:resolveFiling',
+    metadata: 'edgarLive:metadata',
+    renderSummary: 'edgarLive:renderSummary',
+    sections: 'edgarLive:sections',
+    items: 'edgarLive:items',
+    item: 'edgarLive:item',
+    structure: 'edgarLive:structure',
+    grep: 'edgarLive:grep',
+    financials: 'edgarLive:financials',
+    lineItemMargin: 'edgarLive:lineItemMargin',
+    totals: 'edgarLive:totals',
+    xbrlQuery: 'edgarLive:xbrlQuery',
+    chunkStats: 'edgarLive:chunkStats',
+    tableMarkdown: 'edgarLive:tableMarkdown',
+    context: 'edgarLive:context',
+    search: 'edgarLive:search'
   }
 } as const
 
