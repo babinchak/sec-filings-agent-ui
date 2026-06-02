@@ -1,0 +1,18 @@
+/* Minimal global reset so the Radix <Theme> div can own a full-window shell. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+#root {
+  display: flex;
+}
+
+/* Preserve newlines/indentation in code-example blocks (EDGAR catalog). */
+.code-block {
+  white-space: pre;
+  display: block;
+  overflow-x: auto;
+}

@@ -1,0 +1,16 @@
+.nav-item {
+  display: block;
+  text-decoration: none;
+  color: var(--gray-12);
+  border-radius: var(--radius-3);
+}
+.nav-item:hover {
+  background: var(--gray-a3);
+}
+.nav-item--active {
+  background: var(--accent-a4);
+  color: var(--accent-12);
+}
+.nav-item--active:hover {
+  background: var(--accent-a5);
+}
