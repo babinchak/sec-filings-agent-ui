@@ -331,6 +331,30 @@ export interface ComputeFunctionDoc {
 // retrieval.<method> maps 1:1 to POST /retrieval/<method>. Needs VOYAGE_API_KEY.
 // ---------------------------------------------------------------------------
 
+/** How the raw query is transformed before retrieval. */
+export type RetrievalQueryMode = 'raw' | 'rewrite' | 'hyde'
+
+/**
+ * The query-transform artifact — what an LLM produced from the raw query and
+ * which text each ranker actually used. Surfaced so the rewrite / HyDE step is
+ * inspectable, not a black box. For mode 'raw' the LLM fields are null and
+ * denseQuery === lexicalQuery === original.
+ */
+export interface RetrievalTransform {
+  mode: RetrievalQueryMode
+  original: string
+  /** The rewritten query (mode 'rewrite') else null. */
+  rewritten: string | null
+  /** The hypothetical answer document (mode 'hyde') else null. */
+  hydeDoc: string | null
+  /** Text actually embedded for DENSE retrieval (the HyDE doc when mode 'hyde'). */
+  denseQuery: string
+  /** Text used for bm25 LEXICAL retrieval (never the HyDE doc). */
+  lexicalQuery: string
+  /** The Anthropic model used for the transform, or null when mode 'raw'. */
+  model: string | null
+}
+
 /** One retrieval unit (chunker output), with the table-aware flag the engine lacks. */
 export interface RetrievalChunk {
   chunkId: string
@@ -382,12 +406,17 @@ export interface RetrievalQueryEmbedding {
  * similarity and BM25 score is the whole point of owning this ourselves.
  */
 export interface RetrievalHit {
+  /** Final 1-based display rank (== fusedRank when not reranked). */
   rank: number
   fusedScore: number
+  /** 1-based rank by fused RRF score, BEFORE reranking — so the reshuffle is visible. */
+  fusedRank: number
   denseRank: number | null
   denseScore: number | null
   lexicalRank: number | null
   lexicalScore: number | null
+  /** Voyage rerank relevance score, or null when reranking is off. */
+  rerankScore: number | null
   chunk: RetrievalChunk
 }
 
@@ -402,14 +431,26 @@ export interface RetrievalSearchResult {
   denseCandidates: number
   lexicalCandidates: number
   queryEmbedding: RetrievalQueryEmbedding
+  /** The query-transform stage (mode 'raw' when no rewrite/HyDE was applied). */
+  transform: RetrievalTransform
+  /** Whether a Voyage rerank pass reordered the candidates. */
+  reranked: boolean
+  /** The rerank model used, or null when reranking was off. */
+  rerankModel: string | null
   hits: RetrievalHit[]
 }
 
 /** Environment + index-inventory snapshot for the Retrieval Lab page. */
 export interface RetrievalEnvStatus {
   voyageKeySet: boolean
+  /** Whether ANTHROPIC_API_KEY is set — gates query rewrite + HyDE. */
+  anthropicKeySet: boolean
   embedModel: string
   embedDim: number
+  /** Default Voyage rerank model (e.g. 'rerank-2.5'). */
+  rerankModel: string
+  /** Default Anthropic model used for rewrite/HyDE (e.g. 'claude-haiku-4-5'). */
+  transformModel: string
   indexDir: string
   indexes: RetrievalIndexInfo[]
 }
@@ -496,12 +537,20 @@ export interface RetrievalApi {
       rrfK?: number
       denseWeight?: number
       lexicalWeight?: number
+      /** Transform the query before retrieval ('raw' | 'rewrite' | 'hyde'). Default 'raw'. */
+      queryMode?: RetrievalQueryMode
+      /** Run a Voyage rerank pass over the fused candidates. Default false. */
+      rerank?: boolean
+      /** Rerank model override (default 'rerank-2.5'). */
+      rerankModel?: string
     }
   ): Promise<RetrievalSearchResult>
   chunks(
     ref: FilingRef & { item?: string; limit?: number; offset?: number }
   ): Promise<{ total: number; chunks: RetrievalChunk[] }>
   embedQuery(input: { query: string }): Promise<RetrievalQueryEmbedding>
+  /** Preview a query transform (rewrite/HyDE) without running a search. Needs the Anthropic key. */
+  transformQuery(input: { query: string; mode: 'rewrite' | 'hyde' }): Promise<RetrievalTransform>
 }
 
 export interface FinanceBenchApi {
@@ -585,7 +634,8 @@ export const IpcChannels = {
     deleteIndex: 'retrieval:deleteIndex',
     search: 'retrieval:search',
     chunks: 'retrieval:chunks',
-    embedQuery: 'retrieval:embedQuery'
+    embedQuery: 'retrieval:embedQuery',
+    transformQuery: 'retrieval:transformQuery'
   }
 } as const
 
