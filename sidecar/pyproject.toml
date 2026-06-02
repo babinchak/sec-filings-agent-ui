@@ -15,6 +15,8 @@ dependencies = [
     "bm25s>=0.2.0",
     "numpy>=1.26",
     "tiktoken>=0.7",
+    # Query rewrite + HyDE call an LLM (rerank uses the voyageai SDK above).
+    "anthropic>=0.40",
 ]
 
 # This is not an installable package — uv just manages the .venv and its deps.

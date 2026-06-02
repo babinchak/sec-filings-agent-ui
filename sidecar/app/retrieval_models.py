@@ -32,6 +32,14 @@ class SearchRequest(RetrievalRef):
     rrfK: Optional[int] = None
     denseWeight: Optional[float] = None
     lexicalWeight: Optional[float] = None
+    queryMode: Optional[str] = None  # 'raw' | 'rewrite' | 'hyde'
+    rerank: Optional[bool] = None
+    rerankModel: Optional[str] = None
+
+
+class TransformQueryRequest(BaseModel):
+    query: str
+    mode: str  # 'rewrite' | 'hyde'
 
 
 class ChunksRequest(RetrievalRef):
@@ -86,13 +94,25 @@ class RetrievalQueryEmbedding(BaseModel):
     preview: List[float]
 
 
+class RetrievalTransform(BaseModel):
+    mode: str  # 'raw' | 'rewrite' | 'hyde'
+    original: str
+    rewritten: Optional[str] = None
+    hydeDoc: Optional[str] = None
+    denseQuery: str
+    lexicalQuery: str
+    model: Optional[str] = None
+
+
 class RetrievalHit(BaseModel):
     rank: int
     fusedScore: float
+    fusedRank: int
     denseRank: Optional[int] = None
     denseScore: Optional[float] = None
     lexicalRank: Optional[int] = None
     lexicalScore: Optional[float] = None
+    rerankScore: Optional[float] = None
     chunk: RetrievalChunk
 
 
@@ -106,13 +126,19 @@ class RetrievalSearchResult(BaseModel):
     denseCandidates: int
     lexicalCandidates: int
     queryEmbedding: RetrievalQueryEmbedding
+    transform: RetrievalTransform
+    reranked: bool
+    rerankModel: Optional[str] = None
     hits: List[RetrievalHit]
 
 
 class RetrievalEnvStatus(BaseModel):
     voyageKeySet: bool
+    anthropicKeySet: bool
     embedModel: str
     embedDim: int
+    rerankModel: str
+    transformModel: str
     indexDir: str
     indexes: List[RetrievalIndexInfo]
 

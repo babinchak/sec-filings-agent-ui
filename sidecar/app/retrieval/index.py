@@ -301,28 +301,46 @@ def search(
     ticker: str,
     fiscal_year: int,
     form: Optional[str],
-    query: str,
+    dense_text: str,
+    lexical_text: Optional[str] = None,
     topK: int = DEFAULT_TOP_K,
     candidateK: int = DEFAULT_CANDIDATE_K,
     rrfK: int = DEFAULT_RRF_K,
     denseWeight: float = DEFAULT_DENSE_WEIGHT,
     lexicalWeight: float = DEFAULT_LEXICAL_WEIGHT,
+    resultK: Optional[int] = None,
     *,
     embed_query_fn: Optional[EmbedQueryFn] = None,
 ) -> Dict[str, Any]:
     """Hybrid search over a persisted filing index.
 
+    ``dense_text`` is embedded for the dense (cosine) ranker; ``lexical_text``
+    (default: ``dense_text``) is bm25-searched. They differ for HyDE, where the
+    dense ranker embeds a hypothetical answer doc while the lexical ranker keeps
+    the literal question — so ``queryEmbedding`` reflects ``dense_text`` (the
+    HyDE doc embedding, intentionally inspectable).
+
     Returns a dict matching ``RetrievalSearchResult`` (sans pydantic): the echoed
     knobs, candidate counts, the query-embedding summary, and the fused ``hits``
     (each carrying RAW denseScore/lexicalScore + 1-based ranks, ``None`` where
-    the chunk missed that ranker).
+    the chunk missed that ranker, plus ``fusedRank`` = 1-based position by fused
+    score). ``resultK`` (default ``topK``) is how many fused candidates to
+    hydrate + return; a reranking caller passes ``candidateK`` here so it can
+    rerank then truncate to ``topK`` itself.
     """
-    if not query or not query.strip():
-        raise ValueError("query must be a non-empty string.")
+    if dense_text is None or not str(dense_text).strip():
+        raise ValueError("dense_text must be a non-empty string.")
+    if lexical_text is None:
+        lexical_text = dense_text
+    if not str(lexical_text).strip():
+        raise ValueError("lexical_text must be a non-empty string.")
     if topK <= 0 or candidateK <= 0:
         raise ValueError("topK and candidateK must be positive.")
     if rrfK <= 0:
         raise ValueError(f"rrfK must be positive, got {rrfK}.")
+    effective_k = topK if resultK is None else resultK
+    if effective_k <= 0:
+        raise ValueError("resultK must be positive.")
 
     index_dir = _index_dir(ticker, fiscal_year, form)
     if not _exists(index_dir):
@@ -337,7 +355,7 @@ def search(
     n = matrix.shape[0]
 
     embed_fn = embed_query_fn or _embedding.embed_query
-    raw_vec = list(embed_fn(query))
+    raw_vec = list(embed_fn(dense_text))
     q_info = _query_embedding_info(raw_vec)
 
     # --- Dense: cosine = normalized(vectors) @ normalized(q) ---
@@ -357,7 +375,7 @@ def search(
     ]
 
     # --- Lexical: bm25s retrieve top candidateK ---
-    lexical_ranked = _bm25_search(index_dir, query, candidateK)
+    lexical_ranked = _bm25_search(index_dir, lexical_text, candidateK)
 
     dense_rank: Dict[str, int] = {}
     dense_score: Dict[str, float] = {}
@@ -382,25 +400,28 @@ def search(
         fused[cid] = score
 
     ordered = sorted(fused.items(), key=lambda kv: (-kv[1], kv[0]))
-    top = ordered[:topK]
+    top = ordered[:effective_k]
 
+    # fusedRank is the 1-based position by fused score, assigned BEFORE any
+    # rerank; rank starts equal to it and a reranking caller reassigns rank.
     hits: List[Dict[str, Any]] = []
     for rank, (cid, fused_score) in enumerate(top, start=1):
         chunk = chunk_by_id[cid]
         hits.append(
             {
                 "rank": rank,
+                "fusedRank": rank,
                 "fusedScore": float(fused_score),
                 "denseRank": dense_rank.get(cid),
                 "denseScore": dense_score.get(cid),
                 "lexicalRank": lexical_rank.get(cid),
                 "lexicalScore": lexical_score.get(cid),
+                "rerankScore": None,
                 "chunk": chunk,
             }
         )
 
     return {
-        "query": query,
         "topK": topK,
         "candidateK": candidateK,
         "rrfK": rrfK,

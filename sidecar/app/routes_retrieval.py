@@ -60,7 +60,15 @@ def search(req: rm.SearchRequest) -> rm.RetrievalSearchResult:
         req.rrfK,
         req.denseWeight,
         req.lexicalWeight,
+        req.queryMode,
+        req.rerank,
+        req.rerankModel,
     )
+
+
+@router.post("/transformQuery", response_model=rm.RetrievalTransform)
+def transform_query(req: rm.TransformQueryRequest) -> rm.RetrievalTransform:
+    return _guard(svc.transform_query, req.query, req.mode)
 
 
 @router.post("/chunks", response_model=rm.ChunksResult)
