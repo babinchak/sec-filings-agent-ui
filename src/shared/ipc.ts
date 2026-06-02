@@ -283,6 +283,138 @@ export interface LiveSearch {
 }
 
 // ---------------------------------------------------------------------------
+// Compute (deterministic expression evaluator — the agent's eventual "table
+// math" tool, built UI-side now and human-first). Every calculation is an
+// inspectable node: named inputs -> formula -> result, with a post-order
+// evaluation trace. Pure Python in the sidecar; no network, no secrets.
+// compute.<method> maps 1:1 to POST /compute/<method>.
+// ---------------------------------------------------------------------------
+
+/** A named numeric input to an expression (e.g. {name:'revenue', value:383285000000}). */
+export interface ComputeBinding {
+  name: string
+  value: number
+}
+
+/** One node of the evaluation trace: a sub-expression and the value it produced. */
+export interface ComputeStep {
+  expression: string
+  value: number
+}
+
+/** The result of evaluating one expression over named bindings. */
+export interface ComputeResult {
+  expression: string
+  bindings: ComputeBinding[]
+  result: number | null
+  /** Human-friendly rendering of `result` (percent / thousands-grouped / plain). */
+  formatted: string
+  /** Post-order evaluation trace — each sub-expression and its value, in order. */
+  steps: ComputeStep[]
+  error: string | null
+}
+
+/** One built-in function the evaluator understands (drives the operation palette). */
+export interface ComputeFunctionDoc {
+  name: string
+  signature: string
+  description: string
+}
+
+// ---------------------------------------------------------------------------
+// Retrieval (our OWN hybrid retrieval stack — the engine is reference only,
+// never imported). The sidecar ingests + chunks a 10-K (reusing edgartools'
+// table-aware chunked_document), embeds chunks with Voyage, persists a local
+// index (numpy dense matrix + bm25s), and fuses with weighted RRF. Unlike the
+// engine it surfaces RAW per-ranker scores, a table-aware chunk flag, and
+// tunable fusion knobs, so every retrieval layer is inspectable + ablatable.
+// retrieval.<method> maps 1:1 to POST /retrieval/<method>. Needs VOYAGE_API_KEY.
+// ---------------------------------------------------------------------------
+
+/** One retrieval unit (chunker output), with the table-aware flag the engine lacks. */
+export interface RetrievalChunk {
+  chunkId: string
+  item: string
+  sectionPath: string[]
+  text: string
+  tokenCount: number
+  charStart: number
+  charEnd: number
+  containsTable: boolean
+}
+
+/** Metadata about a persisted per-filing index. */
+export interface RetrievalIndexInfo {
+  ticker: string
+  fiscalYear: number
+  form: string
+  accessionNo: string | null
+  company: string | null
+  chunkCount: number
+  tableChunkCount: number
+  embedModel: string
+  embedDim: number
+  /** ISO timestamp the index was built, or null if not yet built. */
+  builtAt: string | null
+  sizeBytes: number | null
+}
+
+/** Outcome of a build (or a no-op when the index already existed and rebuild=false). */
+export interface RetrievalBuildResult {
+  index: RetrievalIndexInfo
+  rebuilt: boolean
+  ingestMs: number
+  chunkMs: number
+  embedMs: number
+}
+
+/** Compact view of a query embedding for the inspection UI. */
+export interface RetrievalQueryEmbedding {
+  dim: number
+  norm: number
+  /** First few dimensions, for a sparkline / sanity check. */
+  preview: number[]
+}
+
+/**
+ * One fused hit, carrying BOTH per-ranker ranks AND raw scores. The engine's
+ * inspection layer can only expose the ranks; surfacing the raw cosine
+ * similarity and BM25 score is the whole point of owning this ourselves.
+ */
+export interface RetrievalHit {
+  rank: number
+  fusedScore: number
+  denseRank: number | null
+  denseScore: number | null
+  lexicalRank: number | null
+  lexicalScore: number | null
+  chunk: RetrievalChunk
+}
+
+/** A hybrid-search result with full pre-fusion provenance + the knobs used. */
+export interface RetrievalSearchResult {
+  query: string
+  topK: number
+  candidateK: number
+  rrfK: number
+  denseWeight: number
+  lexicalWeight: number
+  denseCandidates: number
+  lexicalCandidates: number
+  queryEmbedding: RetrievalQueryEmbedding
+  hits: RetrievalHit[]
+}
+
+/** Environment + index-inventory snapshot for the Retrieval Lab page. */
+export interface RetrievalEnvStatus {
+  voyageKeySet: boolean
+  embedModel: string
+  embedDim: number
+  indexDir: string
+  indexes: RetrievalIndexInfo[]
+}
+
+// ---------------------------------------------------------------------------
 // window.api surface (the typed preload contextBridge contract)
 // ---------------------------------------------------------------------------
 
@@ -337,6 +469,41 @@ export interface EdgarLiveApi {
   search(opts: { query: string; forms?: string; limit?: number }): Promise<LiveSearch>
 }
 
+/** The deterministic expression evaluator (table math), proxied to the sidecar. */
+export interface ComputeApi {
+  evaluate(input: {
+    expression: string
+    bindings?: Record<string, number>
+  }): Promise<ComputeResult>
+  functions(): Promise<ComputeFunctionDoc[]>
+}
+
+/**
+ * Our own hybrid retrieval stack, proxied to the sidecar. Building an index
+ * needs VOYAGE_API_KEY (threaded into the sidecar env by main). Methods reject
+ * with a descriptive Error when the sidecar is not ready or the key is missing.
+ */
+export interface RetrievalApi {
+  status(): Promise<RetrievalEnvStatus>
+  listIndexes(): Promise<RetrievalIndexInfo[]>
+  buildIndex(ref: FilingRef & { rebuild?: boolean }): Promise<RetrievalBuildResult>
+  deleteIndex(ref: FilingRef): Promise<{ deleted: boolean }>
+  search(
+    req: FilingRef & {
+      query: string
+      topK?: number
+      candidateK?: number
+      rrfK?: number
+      denseWeight?: number
+      lexicalWeight?: number
+    }
+  ): Promise<RetrievalSearchResult>
+  chunks(
+    ref: FilingRef & { item?: string; limit?: number; offset?: number }
+  ): Promise<{ total: number; chunks: RetrievalChunk[] }>
+  embedQuery(input: { query: string }): Promise<RetrievalQueryEmbedding>
+}
+
 export interface FinanceBenchApi {
   list(opts?: { refresh?: boolean }): Promise<FinanceBenchRecord[]>
   curatedIds(): Promise<string[]>
@@ -356,6 +523,8 @@ export interface Api {
   edgar: EdgarApi
   sidecar: SidecarApi
   edgarLive: EdgarLiveApi
+  compute: ComputeApi
+  retrieval: RetrievalApi
 }
 
 /** Canonical IPC channel names (single source of truth for main + preload). */
@@ -404,6 +573,19 @@ export const IpcChannels = {
     tableMarkdown: 'edgarLive:tableMarkdown',
     context: 'edgarLive:context',
     search: 'edgarLive:search'
+  },
+  compute: {
+    evaluate: 'compute:evaluate',
+    functions: 'compute:functions'
+  },
+  retrieval: {
+    status: 'retrieval:status',
+    listIndexes: 'retrieval:listIndexes',
+    buildIndex: 'retrieval:buildIndex',
+    deleteIndex: 'retrieval:deleteIndex',
+    search: 'retrieval:search',
+    chunks: 'retrieval:chunks',
+    embedQuery: 'retrieval:embedQuery'
   }
 } as const
 
