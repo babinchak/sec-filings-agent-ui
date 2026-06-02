@@ -36,6 +36,7 @@ import { FusionKnobs } from './FusionKnobs'
 import { QueryStageControls } from './QueryStageControls'
 import { QueryTransformPanel } from './QueryTransformPanel'
 import { SearchResults } from './SearchResults'
+import { JudgePanel } from './JudgePanel'
 import {
   DEFAULT_KNOBS,
   DEFAULT_STAGES,
@@ -43,6 +44,7 @@ import {
   useBuildIndex,
   useDeleteIndex,
   useEmbedQuery,
+  useJudge,
   useRetrievalStatus,
   useSearch,
   useSidecarStatus,
@@ -72,6 +74,7 @@ export default function Retrieval(): React.JSX.Element {
   const search = useSearch()
   const embed = useEmbedQuery()
   const transform = useTransformQuery()
+  const judge = useJudge()
 
   const indexBuilt = env.data?.indexes.some(
     (ix) => ix.ticker === filingRef.ticker && ix.fiscalYear === filingRef.fiscalYear
@@ -92,6 +95,8 @@ export default function Retrieval(): React.JSX.Element {
   const runSearch = (): void => {
     const q = query.trim()
     if (q.length === 0) return
+    // Drop any prior judgment so a stale verdict isn't shown against fresh hits.
+    judge.reset()
     search.mutate({ ref: filingRef, query: q, knobs, stages: effectiveStages })
   }
   const runEmbed = (): void => {
@@ -383,6 +388,33 @@ export default function Retrieval(): React.JSX.Element {
         <>
           <Separator size="4" />
           <SearchResults result={search.data} />
+
+          {/* --- LLM-as-judge inspection overlay --- */}
+          <Flex direction="column" gap="3">
+            <Flex gap="3" align="center" wrap="wrap">
+              <Button
+                size="2"
+                variant="soft"
+                disabled={!sidecarReady || judge.isPending || !anthropicKeySet}
+                onClick={() => judge.mutate({ result: search.data })}
+              >
+                {judge.isPending ? <Spinner size="1" /> : <MagnifyingGlassIcon />} Judge results
+              </Button>
+              {!anthropicKeySet ? (
+                <Text size="1" color="amber">
+                  Judging needs the Anthropic key (set it in Settings).
+                </Text>
+              ) : null}
+            </Flex>
+
+            {judge.isError ? (
+              <Text size="1" color="red">
+                {judge.error.message}
+              </Text>
+            ) : null}
+
+            {judge.isSuccess ? <JudgePanel judgment={judge.data} /> : null}
+          </Flex>
         </>
       ) : null}
     </Flex>

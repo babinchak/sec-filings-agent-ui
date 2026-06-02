@@ -15,6 +15,7 @@ import type {
   FilingRef,
   RetrievalBuildResult,
   RetrievalEnvStatus,
+  RetrievalJudgment,
   RetrievalQueryEmbedding,
   RetrievalQueryMode,
   RetrievalSearchResult,
@@ -175,5 +176,38 @@ export function useTransformQuery(): UseMutationResult<
   return useMutation({
     mutationFn: ({ query, mode }: TransformQueryInput) =>
       window.api.retrieval.transformQuery({ query, mode })
+  })
+}
+
+export interface JudgeInput {
+  result: RetrievalSearchResult
+  model?: string
+}
+
+/**
+ * Have an LLM judge a completed search result: per-hit apparent relevance, the
+ * overall answerability of the returned set, and — when a transform ran — how
+ * good the rewrite / HyDE was. The request is ASSEMBLED from the search result
+ * (query + transform + chunk text, with the retrieval scores deliberately
+ * withheld so the verdict isn't circular). Needs the Anthropic key; the sidecar
+ * rejects with a descriptive Error when it is missing.
+ */
+export function useJudge(): UseMutationResult<RetrievalJudgment, Error, JudgeInput> {
+  return useMutation({
+    mutationFn: ({ result, model }: JudgeInput) =>
+      window.api.retrieval.judge({
+        query: result.query,
+        mode: result.transform.mode,
+        rewritten: result.transform.rewritten,
+        hydeDoc: result.transform.hydeDoc,
+        hits: result.hits.map((h) => ({
+          rank: h.rank,
+          chunkId: h.chunk.chunkId,
+          sectionPath: h.chunk.sectionPath,
+          containsTable: h.chunk.containsTable,
+          text: h.chunk.text
+        })),
+        model
+      })
   })
 }

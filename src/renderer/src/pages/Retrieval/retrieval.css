@@ -56,3 +56,18 @@
   word-break: break-word;
   max-width: 100%;
 }
+
+/* LLM-judge overlay: the overall assessment reads as prose. */
+.rl-judge-summary {
+  display: block;
+  color: var(--gray-12);
+  line-height: 1.55;
+}
+
+/* Per-hit reason: a flexible, wrapping note beside the grade badge + chunkId. */
+.rl-judge-reason {
+  flex: 1 1 240px;
+  min-width: 0;
+  color: var(--gray-11);
+  line-height: 1.5;
+}
