@@ -61,7 +61,8 @@ const api: Api = {
     deleteIndex: (ref) => ipcRenderer.invoke(IpcChannels.retrieval.deleteIndex, ref),
     search: (req) => ipcRenderer.invoke(IpcChannels.retrieval.search, req),
     chunks: (ref) => ipcRenderer.invoke(IpcChannels.retrieval.chunks, ref),
-    embedQuery: (input) => ipcRenderer.invoke(IpcChannels.retrieval.embedQuery, input)
+    embedQuery: (input) => ipcRenderer.invoke(IpcChannels.retrieval.embedQuery, input),
+    transformQuery: (input) => ipcRenderer.invoke(IpcChannels.retrieval.transformQuery, input)
   }
 }
 

@@ -189,10 +189,12 @@ async function doStart(): Promise<SidecarStatus> {
           ...process.env,
           SIDECAR_TOKEN: token,
           EDGAR_IDENTITY: edgarIdentity,
-          // Our own retrieval stack embeds with Voyage. The key lives in main's
-          // encrypted store; pass it via the child env only (never logged), so
-          // the renderer and the sidecar's HTTP surface never see the raw key.
-          VOYAGE_API_KEY: getSecret('VOYAGE_API_KEY') ?? ''
+          // Our own retrieval stack embeds with Voyage and reranks with Voyage;
+          // query rewrite + HyDE use Anthropic. The keys live in main's encrypted
+          // store; pass them via the child env only (never logged), so the renderer
+          // and the sidecar's HTTP surface never see the raw keys.
+          VOYAGE_API_KEY: getSecret('VOYAGE_API_KEY') ?? '',
+          ANTHROPIC_API_KEY: getSecret('ANTHROPIC_API_KEY') ?? ''
         }
       }
     )

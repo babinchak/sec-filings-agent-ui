@@ -6,7 +6,9 @@ import type {
   RetrievalEnvStatus,
   RetrievalIndexInfo,
   RetrievalQueryEmbedding,
-  RetrievalSearchResult
+  RetrievalQueryMode,
+  RetrievalSearchResult,
+  RetrievalTransform
 } from '../../shared/ipc'
 
 // Thin proxy to the sidecar's own hybrid retrieval stack (engine is reference
@@ -37,6 +39,9 @@ export function search(
     rrfK?: number
     denseWeight?: number
     lexicalWeight?: number
+    queryMode?: RetrievalQueryMode
+    rerank?: boolean
+    rerankModel?: string
   }
 ): Promise<RetrievalSearchResult> {
   return sidecarPost<RetrievalSearchResult>('/retrieval/search', req)
@@ -50,4 +55,11 @@ export function chunks(
 
 export function embedQuery(input: { query: string }): Promise<RetrievalQueryEmbedding> {
   return sidecarPost<RetrievalQueryEmbedding>('/retrieval/embedQuery', input)
+}
+
+export function transformQuery(input: {
+  query: string
+  mode: 'rewrite' | 'hyde'
+}): Promise<RetrievalTransform> {
+  return sidecarPost<RetrievalTransform>('/retrieval/transformQuery', input)
 }

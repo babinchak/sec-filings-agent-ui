@@ -18,7 +18,7 @@ import * as sidecar from './services/sidecar'
 import * as edgarLive from './services/edgarLive'
 import * as compute from './services/compute'
 import * as retrieval from './services/retrieval'
-import type { FilingRef, StatementKind } from '../shared/ipc'
+import type { FilingRef, StatementKind, RetrievalQueryMode } from '../shared/ipc'
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -172,6 +172,9 @@ function registerIpcHandlers(): void {
         rrfK?: number
         denseWeight?: number
         lexicalWeight?: number
+        queryMode?: RetrievalQueryMode
+        rerank?: boolean
+        rerankModel?: string
       }
     ) => retrieval.search(req)
   )
@@ -182,6 +185,10 @@ function registerIpcHandlers(): void {
   )
   ipcMain.handle(IpcChannels.retrieval.embedQuery, (_e, input: { query: string }) =>
     retrieval.embedQuery(input)
+  )
+  ipcMain.handle(
+    IpcChannels.retrieval.transformQuery,
+    (_e, input: { query: string; mode: 'rewrite' | 'hyde' }) => retrieval.transformQuery(input)
   )
 }
 
