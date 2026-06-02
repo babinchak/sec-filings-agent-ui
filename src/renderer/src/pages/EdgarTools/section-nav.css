@@ -1,0 +1,17 @@
+/* Left in-page section nav for the edgartools catalog. Tracks the theme via
+   Radix tokens. */
+.et-nav {
+  width: 200px;
+}
+.et-nav-link {
+  display: block;
+  text-decoration: none;
+  color: var(--gray-11);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-2);
+  line-height: 1.4;
+}
+.et-nav-link:hover {
+  background: var(--gray-a3);
+  color: var(--gray-12);
+}

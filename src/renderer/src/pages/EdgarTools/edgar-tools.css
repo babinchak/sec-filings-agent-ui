@@ -1,0 +1,33 @@
+/* Code + sample-output blocks for the edgartools catalog. Uses Radix gray
+   scale tokens so they track the indigo/slate theme and flip with light/dark. */
+.et-code {
+  display: block;
+  white-space: pre;
+  overflow-x: auto;
+  padding: var(--space-3);
+  background: var(--gray-2);
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-3);
+  font-family: var(--code-font-family, monospace);
+  font-size: var(--font-size-1);
+  line-height: 1.55;
+  color: var(--gray-12);
+}
+.et-output {
+  display: block;
+  white-space: pre;
+  overflow-x: auto;
+  padding: var(--space-3);
+  background: var(--gray-a2);
+  border-left: 3px solid var(--accent-a6);
+  border-radius: var(--radius-2);
+  font-family: var(--code-font-family, monospace);
+  font-size: var(--font-size-1);
+  line-height: 1.5;
+  color: var(--gray-11);
+}
+
+/* Section anchors land below the sticky in-page nav, not under it. */
+.et-section {
+  scroll-margin-top: var(--space-4);
+}
