@@ -4,3 +4,10 @@ out
 .DS_Store
 .eslintcache
 *.log*
+
+# Generated TypeScript incremental build info
+*.tsbuildinfo
+
+# Local secrets — the app stores secrets in userData via safeStorage; never commit env files
+.env
+.env.*
