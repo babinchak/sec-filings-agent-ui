@@ -1,12 +1,23 @@
-import { Badge, Box, Callout, Flex, Heading, Separator, Text } from '@radix-ui/themes'
-import { InfoCircledIcon } from '@radix-ui/react-icons'
+import { useState } from 'react'
+import { Badge, Box, Callout, Code, Flex, Heading, Separator, Text } from '@radix-ui/themes'
+import { CheckCircledIcon, InfoCircledIcon } from '@radix-ui/react-icons'
 import { CATALOG_INTRO, CATALOG_SECTIONS } from './catalog'
 import { CapabilityCard } from './CapabilityCard'
 import { SectionNav } from './SectionNav'
 import { GotchasCallout } from './GotchasCallout'
+import { FilingTarget } from './FilingTarget'
+import { SidecarStatusStrip } from './SidecarStatusStrip'
+import { toFilingRef, useSidecarStatus } from './hooks'
 import './edgar-tools.css'
 
 export default function EdgarTools(): React.JSX.Element {
+  const [ticker, setTicker] = useState('AXP')
+  const [fiscalYear, setFiscalYear] = useState(2022)
+  const filingRef = toFilingRef(ticker, fiscalYear)
+
+  const status = useSidecarStatus()
+  const sidecarReady = status.data?.state === 'ready'
+
   return (
     <Flex direction="column" gap="5" style={{ maxWidth: 1100 }}>
       <Box>
@@ -21,18 +32,41 @@ export default function EdgarTools(): React.JSX.Element {
         </Text>
       </Box>
 
-      <Callout.Root color="blue" variant="soft">
-        <Callout.Icon>
-          <InfoCircledIcon />
-        </Callout.Icon>
-        <Callout.Text>
-          edgartools is the Python library the engine uses to pull SEC filings — fetch, parse, read
-          narrative sections, and extract structured financials and XBRL facts. This page is a
-          read-only capabilities tour run against American Express&apos;s fiscal-2022 10-K. Every
-          &ldquo;Run live&rdquo; button is disabled because executing these calls requires the
-          (deferred) Python sidecar.
-        </Callout.Text>
-      </Callout.Root>
+      <SidecarStatusStrip status={status.data} isLoading={status.isLoading} />
+
+      <FilingTarget
+        ticker={ticker}
+        fiscalYear={fiscalYear}
+        onTickerChange={setTicker}
+        onFiscalYearChange={setFiscalYear}
+      />
+
+      {sidecarReady ? (
+        <Callout.Root color="green" variant="soft">
+          <Callout.Icon>
+            <CheckCircledIcon />
+          </Callout.Icon>
+          <Callout.Text>
+            The sidecar is ready. Each &ldquo;Run live&rdquo; button executes the call against{' '}
+            <strong>{filingRef.ticker}</strong>&apos;s fiscal-{fiscalYear} 10-K (the cross-EDGAR
+            search card ignores the ticker/year). The code + sample output below each card is the
+            American Express FY2022 reference; live results render beneath it.
+          </Callout.Text>
+        </Callout.Root>
+      ) : (
+        <Callout.Root color="blue" variant="soft">
+          <Callout.Icon>
+            <InfoCircledIcon />
+          </Callout.Icon>
+          <Callout.Text>
+            edgartools is the Python library the engine uses to pull SEC filings — fetch, parse,
+            read narrative sections, and extract structured financials and XBRL facts. This page is
+            a capabilities tour with American Express FY2022 reference content. To run the calls
+            live, start the Python sidecar above; the first time, run <Code>uv sync</Code> in the
+            <Code>sidecar/</Code> folder to provision its virtualenv.
+          </Callout.Text>
+        </Callout.Root>
+      )}
 
       <GotchasCallout />
 
@@ -55,7 +89,12 @@ export default function EdgarTools(): React.JSX.Element {
                 </Box>
                 <Flex direction="column" gap="4">
                   {section.capabilities.map((capability) => (
-                    <CapabilityCard key={capability.title} capability={capability} />
+                    <CapabilityCard
+                      key={capability.title}
+                      capability={capability}
+                      filingRef={filingRef}
+                      sidecarReady={sidecarReady}
+                    />
                   ))}
                 </Flex>
               </Flex>

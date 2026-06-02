@@ -1,7 +1,31 @@
 // Static catalog of edgartools capabilities, derived from the engine's
 // notebooks/04_edgartools_demo.ipynb tour (run against American Express FY2022).
-// This is renderer-only data — the Python sidecar that would back the
-// `sidecarEndpoint` of each capability is deferred.
+// Each capability now carries a data-driven `liveMethod` (the EdgarLiveApi
+// method that backs it on the Python sidecar) plus optional fixed `liveArgs`,
+// so the page can run any card live without string-matching on the title.
+
+import type { EdgarLiveApi, StatementKind } from '@shared/ipc'
+
+/** The set of live sidecar methods a capability card can invoke (EdgarLiveApi). */
+export type LiveMethod = keyof EdgarLiveApi
+
+/**
+ * Fixed extra args merged onto the current FilingRef when a card runs live.
+ * Mirrors the optional argument shapes across EdgarLiveApi (concept/label/exact/
+ * dimension for xbrlQuery, statement for financials, query for grep, the
+ * query/forms/limit triplet for the cross-EDGAR search, years for listFilings).
+ */
+export interface LiveArgs {
+  statement?: StatementKind
+  concept?: string
+  label?: string
+  exact?: boolean
+  dimension?: string
+  query?: string
+  forms?: string
+  limit?: number
+  years?: number[]
+}
 
 export interface Capability {
   title: string
@@ -9,6 +33,10 @@ export interface Capability {
   codeExample: string
   sampleOutput: string
   sidecarEndpoint: string
+  /** The EdgarLiveApi method this card runs live (data-driven mapping). */
+  liveMethod: LiveMethod
+  /** Fixed args merged with the live FilingRef for this card. */
+  liveArgs?: LiveArgs
 }
 
 export interface CatalogSection {
@@ -49,7 +77,8 @@ for x in filings:
     print(f"{x.form}  acc={x.accession_no}  filed={x.filing_date}  period={x.period_of_report}")`,
         sampleOutput: `10-K  acc=0000004962-23-000011  filed=2023-02-10  period=2022-12-31
 10-K  acc=0000004962-22-000011  filed=2022-02-11  period=2021-12-31`,
-        sidecarEndpoint: 'GET /companies/{ticker}/filings?form=10-K&year=2022,2023'
+        sidecarEndpoint: 'GET /companies/{ticker}/filings?form=10-K&year=2022,2023',
+        liveMethod: 'listFilings'
       },
       {
         title: 'Pick the right report by period_of_report (the year gotcha)',
@@ -63,7 +92,8 @@ filing = next(x for x in filings if str(x.period_of_report).startswith("2022"))
 tenk = filing.obj()   # parse the raw filing into a rich TenK object
 print("Picked:", filing.accession_no, "->", type(tenk).__name__)`,
         sampleOutput: 'Picked: 0000004962-23-000011 -> TenK',
-        sidecarEndpoint: 'POST /filings/{accession}/parse  (returns TenK handle / id)'
+        sidecarEndpoint: 'POST /filings/{accession}/parse  (returns TenK handle / id)',
+        liveMethod: 'resolveFiling'
       },
       {
         title: 'Read filing metadata',
@@ -81,7 +111,8 @@ accession: 0000004962-23-000011 | form: 10-K
 filing_date: 2023-02-10 | period_of_report: 2022-12-31
 primary_document: axp-20221231.htm
 url: https://www.sec.gov/Archives/edgar/data/4962/000000496223000011/axp-20221231.htm`,
-        sidecarEndpoint: 'GET /filings/{accession}/metadata'
+        sidecarEndpoint: 'GET /filings/{accession}/metadata',
+        liveMethod: 'metadata'
       }
     ]
   },
@@ -107,7 +138,8 @@ print("text len:", len(txt), "| markdown len:", len(mkd), "| html len:", len(htm
 print("markdown keeps headings ->", [ln for ln in mkd.splitlines() if ln.strip()][:2])`,
         sampleOutput: `text len: 512430 | markdown len: 548912 | html len: 1043257
 markdown keeps headings -> ['# UNITED STATES SECURITIES AND EXCHANGE COMMISSION', '## FORM 10-K']`,
-        sidecarEndpoint: 'GET /filings/{accession}/render?format=text|markdown|html'
+        sidecarEndpoint: 'GET /filings/{accession}/render?format=text|markdown|html',
+        liveMethod: 'renderSummary'
       }
     ]
   },
@@ -134,7 +166,8 @@ print("MD&A chars         :", len(tenk.management_discussion))`,
 risk_factors chars : 78104
 MD&A chars         : 132890
 (business text begins: 'American Express Company ... is a globally integrated payments company...')`,
-        sidecarEndpoint: 'GET /filings/{accession}/sections/{business|risk_factors|mdna}'
+        sidecarEndpoint: 'GET /filings/{accession}/sections/{business|risk_factors|mdna}',
+        liveMethod: 'sections'
       },
       {
         title: 'Address any Item by its label',
@@ -149,7 +182,8 @@ print(tenk["Item 1A"][:220])`,
         sampleOutput: `Items present: ['Item 1', 'Item 1A', 'Item 1B', 'Item 2', 'Item 3', 'Item 5', 'Item 6', 'Item 7', 'Item 7A', 'Item 8', 'Item 9', 'Item 9A', ...]
 (Item 1A text begins: 'The following risk factors and other information ... could materially affect our business...')`,
         sidecarEndpoint:
-          'GET /filings/{accession}/items  and  GET /filings/{accession}/items/{label}'
+          'GET /filings/{accession}/items  and  GET /filings/{accession}/items/{label}',
+        liveMethod: 'items'
       },
       {
         title: 'Inspect the inferred document outline (get_structure)',
@@ -172,7 +206,8 @@ Part I
 Part II
   Item 7   Management's Discussion and Analysis
   Item 8   Financial Statements ...`,
-        sidecarEndpoint: 'GET /filings/{accession}/structure'
+        sidecarEndpoint: 'GET /filings/{accession}/structure',
+        liveMethod: 'structure'
       },
       {
         title: "Keyword search within the filing's prose (grep)",
@@ -185,7 +220,9 @@ print("matches:", len(res.matches))
 print(str(res.matches[0])[:160])`,
         sampleOutput: `matches: 23
 (first match snippet, ~160 chars, e.g. '...the Membership Rewards program, our flagship rewards program, allows enrolled Card Members to earn points...')`,
-        sidecarEndpoint: 'GET /filings/{accession}/grep?q={phrase}'
+        sidecarEndpoint: 'GET /filings/{accession}/grep?q={phrase}',
+        liveMethod: 'grep',
+        liveArgs: { query: 'Membership Rewards' }
       }
     ]
   },
@@ -217,7 +254,9 @@ print(inc[["label", "2022-12-31 (FY)"]].dropna().head(6).to_string(index=False))
  Total revenues net of interest expense  52862000000
  Net income              7514000000`,
         sidecarEndpoint:
-          'GET /filings/{accession}/financials/{income_statement|balance_sheet|cash_flow}'
+          'GET /filings/{accession}/financials/{income_statement|balance_sheet|cash_flow}',
+        liveMethod: 'financials',
+        liveArgs: { statement: 'income_statement' }
       },
       {
         title: 'Line-item lookup + derived metrics (the dimension==False rule)',
@@ -239,7 +278,8 @@ print(f"Net profit margin: {net_inc / total_rev:.1%}")`,
 Net income:                             7,514,000,000
 Net profit margin: 14.2%`,
         sidecarEndpoint:
-          'GET /filings/{accession}/financials/line-item?statement=income_statement&label=Net income&period=2022-12-31'
+          'GET /filings/{accession}/financials/line-item?statement=income_statement&label=Net income&period=2022-12-31',
+        liveMethod: 'lineItemMargin'
       },
       {
         title: 'Convenience getters for common totals (bank gotcha)',
@@ -262,7 +302,8 @@ total_liabilities: 203772000000.0
 equity           : 24577000000.0
 op_cash_flow     : 22515000000.0
 get_revenue (careful — sub-line, not the headline): 30739000000.0`,
-        sidecarEndpoint: 'GET /filings/{accession}/financials/totals'
+        sidecarEndpoint: 'GET /filings/{accession}/financials/totals',
+        liveMethod: 'totals'
       }
     ]
   },
@@ -294,7 +335,9 @@ for _, r in total.iterrows():
 2021-12-31   43.66B usd  Total revenues net of interest expense
 2022-12-31   52.86B usd  Total revenues net of interest expense`,
         sidecarEndpoint:
-          'GET /filings/{accession}/xbrl/query?concept=us-gaap:RevenuesNetOfInterestExpense'
+          'GET /filings/{accession}/xbrl/query?concept=us-gaap:RevenuesNetOfInterestExpense',
+        liveMethod: 'xbrlQuery',
+        liveArgs: { concept: 'us-gaap:RevenuesNetOfInterestExpense' }
       },
       {
         title: 'Discover the tag from a human label (by_label)',
@@ -309,7 +352,9 @@ d = d[~d["is_dimensioned"]].drop_duplicates(["concept", "period_end"])
 print(d[d["period_end"] == "2022-12-31"][["concept", "label", "value"]].head(3).to_string(index=False))`,
         sampleOutput: `          concept       label       value
  us-gaap:NetIncomeLoss  Net income  7514000000`,
-        sidecarEndpoint: 'GET /filings/{accession}/xbrl/query?label=Net income&exact=false'
+        sidecarEndpoint: 'GET /filings/{accession}/xbrl/query?label=Net income&exact=false',
+        liveMethod: 'xbrlQuery',
+        liveArgs: { label: 'Net income', exact: false }
       },
       {
         title: 'Segment break-outs along a dimension axis (the geography table)',
@@ -338,7 +383,12 @@ APAC                  4,224
 LACC                  2,718
 Consolidated         52,862`,
         sidecarEndpoint:
-          'GET /filings/{accession}/xbrl/query?concept=us-gaap:RevenuesNetOfInterestExpense&dimension=srt_StatementGeographicalAxis'
+          'GET /filings/{accession}/xbrl/query?concept=us-gaap:RevenuesNetOfInterestExpense&dimension=srt_StatementGeographicalAxis',
+        liveMethod: 'xbrlQuery',
+        liveArgs: {
+          concept: 'us-gaap:RevenuesNetOfInterestExpense',
+          dimension: 'srt_StatementGeographicalAxis'
+        }
       },
       {
         title: "Retrieve a table's lead-in caption for embedding (grep pairing)",
@@ -352,7 +402,9 @@ primary = next(m for m in hits.matches if str(m).startswith("primary:"))
 caption = str(primary).split("GEOGRAPHIC OPERATIONS", 1)[-1].strip()
 print(caption[:220])`,
         sampleOutput: `(caption text, ~220 chars: 'The following table presents our total revenues net of interest expense by geographic region ... allocated based on the location in which the Card Member is domiciled...')`,
-        sidecarEndpoint: 'GET /filings/{accession}/grep?q={caption phrase}'
+        sidecarEndpoint: 'GET /filings/{accession}/grep?q={caption phrase}',
+        liveMethod: 'grep',
+        liveArgs: { query: 'following table presents our total revenues net of interest expense' }
       }
     ]
   },
@@ -378,7 +430,8 @@ print(caption[:220])`,
 n_tables = sum(any("Table" in type(b).__name__ for b in ch) for ch in cd.chunks)
 print(f"chunks={len(cd.chunks)}  avg_chars={cd.average_chunk_size()}  table_chunks={n_tables}")`,
         sampleOutput: 'chunks=842  avg_chars=611  table_chunks=116',
-        sidecarEndpoint: 'GET /filings/{accession}/chunks?table_aware=true'
+        sidecarEndpoint: 'GET /filings/{accession}/chunks?table_aware=true',
+        liveMethod: 'chunkStats'
       },
       {
         title: 'Render a table chunk to markdown (numbers survive)',
@@ -394,7 +447,8 @@ print("\\n".join(fin_tbl.to_markdown().splitlines()[:6]))`,
 | Discount revenue | $30,739 | $24,563 |
 | Net card fees | $6,070 | $5,195 |
 | Total revenues net of interest expense | $52,862 | $43,663 |`,
-        sidecarEndpoint: 'GET /filings/{accession}/chunks/tables?format=markdown'
+        sidecarEndpoint: 'GET /filings/{accession}/chunks/tables?format=markdown',
+        liveMethod: 'tableMarkdown'
       },
       {
         title: 'Short LLM-ready summary header (to_context)',
@@ -404,7 +458,8 @@ print("\\n".join(fin_tbl.to_markdown().splitlines()[:6]))`,
           'prepend to a prompt so the model knows which filing it is reasoning about.',
         codeExample: `print(tenk.to_context(detail="standard")[:300])`,
         sampleOutput: `(~300 chars: 'American Express Company 10-K for fiscal year ended 2022-12-31 (filed 2023-02-10). A globally integrated payments company ... Total revenues net of interest expense $52.9B, net income $7.5B...')`,
-        sidecarEndpoint: 'GET /filings/{accession}/context?detail=standard'
+        sidecarEndpoint: 'GET /filings/{accession}/context?detail=standard',
+        liveMethod: 'context'
       },
       {
         title: 'Live full-text search across all of EDGAR (search_filings)',
@@ -422,7 +477,9 @@ for h in res.results[:3]:
    12.41 10-K JPMORGAN CHASE & CO              2023-02-21
    11.88 10-K BANK OF AMERICA CORP             2023-02-22
    11.02 10-K WELLS FARGO & COMPANY            2023-02-21`,
-        sidecarEndpoint: 'GET /edgar/search?q={phrase}&forms=10-K&limit=5'
+        sidecarEndpoint: 'GET /edgar/search?q={phrase}&forms=10-K&limit=5',
+        liveMethod: 'search',
+        liveArgs: { query: '"net interest margin"', forms: '10-K', limit: 5 }
       }
     ]
   }
