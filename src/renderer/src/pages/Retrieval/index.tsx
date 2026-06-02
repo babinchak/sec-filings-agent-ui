@@ -23,6 +23,7 @@ import {
 import {
   CheckCircledIcon,
   InfoCircledIcon,
+  MagicWandIcon,
   MagnifyingGlassIcon,
   TrashIcon,
   UpdateIcon
@@ -32,9 +33,12 @@ import { SidecarStatusStrip } from './SidecarStatusStrip'
 import { RetrievalStatusStrip } from './RetrievalStatusStrip'
 import { RetrievalTarget } from './RetrievalTarget'
 import { FusionKnobs } from './FusionKnobs'
+import { QueryStageControls } from './QueryStageControls'
+import { QueryTransformPanel } from './QueryTransformPanel'
 import { SearchResults } from './SearchResults'
 import {
   DEFAULT_KNOBS,
+  DEFAULT_STAGES,
   toFilingRef,
   useBuildIndex,
   useDeleteIndex,
@@ -42,7 +46,9 @@ import {
   useRetrievalStatus,
   useSearch,
   useSidecarStatus,
-  type SearchKnobs
+  useTransformQuery,
+  type SearchKnobs,
+  type SearchStages
 } from './hooks'
 import './retrieval.css'
 
@@ -51,6 +57,7 @@ export default function Retrieval(): React.JSX.Element {
   const [fiscalYear, setFiscalYear] = useState(2023)
   const [query, setQuery] = useState('')
   const [knobs, setKnobs] = useState<SearchKnobs>(DEFAULT_KNOBS)
+  const [stages, setStages] = useState<SearchStages>(DEFAULT_STAGES)
   const filingRef = toFilingRef(ticker, fiscalYear)
 
   const sidecar = useSidecarStatus()
@@ -58,11 +65,13 @@ export default function Retrieval(): React.JSX.Element {
 
   const env = useRetrievalStatus(sidecarReady)
   const voyageKeySet = env.data?.voyageKeySet ?? false
+  const anthropicKeySet = env.data?.anthropicKeySet ?? false
 
   const build = useBuildIndex()
   const del = useDeleteIndex()
   const search = useSearch()
   const embed = useEmbedQuery()
+  const transform = useTransformQuery()
 
   const indexBuilt = env.data?.indexes.some(
     (ix) => ix.ticker === filingRef.ticker && ix.fiscalYear === filingRef.fiscalYear
@@ -74,18 +83,35 @@ export default function Retrieval(): React.JSX.Element {
   const runDelete = (): void => {
     del.mutate(filingRef)
   }
+  // If the Anthropic key is missing, an LLM mode cannot run — fall back to raw
+  // for the actual call (the control also disables those options).
+  const effectiveQueryMode =
+    !anthropicKeySet && stages.queryMode !== 'raw' ? 'raw' : stages.queryMode
+  const effectiveStages: SearchStages = { ...stages, queryMode: effectiveQueryMode }
+
   const runSearch = (): void => {
     const q = query.trim()
     if (q.length === 0) return
-    search.mutate({ ref: filingRef, query: q, knobs })
+    search.mutate({ ref: filingRef, query: q, knobs, stages: effectiveStages })
   }
   const runEmbed = (): void => {
     const q = query.trim()
     if (q.length === 0) return
     embed.mutate(q)
   }
+  const runTransformPreview = (): void => {
+    const q = query.trim()
+    if (q.length === 0 || stages.queryMode === 'raw') return
+    transform.mutate({ query: q, mode: stages.queryMode })
+  }
 
   const searchDisabled = !sidecarReady || search.isPending || query.trim().length === 0
+  const previewDisabled =
+    !sidecarReady ||
+    transform.isPending ||
+    query.trim().length === 0 ||
+    stages.queryMode === 'raw' ||
+    !anthropicKeySet
 
   return (
     <Flex direction="column" gap="5" style={{ maxWidth: 1100 }}>
@@ -243,11 +269,28 @@ export default function Retrieval(): React.JSX.Element {
             </label>
           </Flex>
 
+          <QueryStageControls
+            stages={stages}
+            onChange={setStages}
+            anthropicKeySet={anthropicKeySet}
+            rerankModel={env.data?.rerankModel}
+            transformModel={env.data?.transformModel}
+            disabled={!sidecarReady}
+          />
+
           <FusionKnobs knobs={knobs} onChange={setKnobs} disabled={!sidecarReady} />
 
           <Flex gap="3" align="center" wrap="wrap">
             <Button size="2" variant="solid" disabled={searchDisabled} onClick={runSearch}>
               {search.isPending ? <Spinner size="1" /> : <MagnifyingGlassIcon />} Search
+            </Button>
+            <Button
+              size="2"
+              variant="soft"
+              disabled={previewDisabled}
+              onClick={runTransformPreview}
+            >
+              {transform.isPending ? <Spinner size="1" /> : <MagicWandIcon />} Preview transform
             </Button>
             <Button
               size="2"
@@ -265,9 +308,14 @@ export default function Retrieval(): React.JSX.Element {
                 knobs.candidateK === DEFAULT_KNOBS.candidateK &&
                 knobs.rrfK === DEFAULT_KNOBS.rrfK &&
                 knobs.denseWeight === DEFAULT_KNOBS.denseWeight &&
-                knobs.lexicalWeight === DEFAULT_KNOBS.lexicalWeight
+                knobs.lexicalWeight === DEFAULT_KNOBS.lexicalWeight &&
+                stages.queryMode === DEFAULT_STAGES.queryMode &&
+                stages.rerank === DEFAULT_STAGES.rerank
               }
-              onClick={() => setKnobs(DEFAULT_KNOBS)}
+              onClick={() => {
+                setKnobs(DEFAULT_KNOBS)
+                setStages(DEFAULT_STAGES)
+              }}
             >
               Reset knobs
             </Button>
@@ -276,7 +324,21 @@ export default function Retrieval(): React.JSX.Element {
                 no index for this filing yet — build one above first
               </Text>
             ) : null}
+            {stages.queryMode !== 'raw' && !anthropicKeySet ? (
+              <Text size="1" color="amber">
+                {stages.queryMode === 'hyde' ? 'HyDE' : 'Rewrite'} needs the Anthropic key — search
+                will run raw
+              </Text>
+            ) : null}
           </Flex>
+
+          {transform.isError ? (
+            <Text size="1" color="red">
+              {transform.error.message}
+            </Text>
+          ) : null}
+
+          {transform.isSuccess ? <QueryTransformPanel transform={transform.data} title="Preview" /> : null}
 
           {search.isError ? (
             <Callout.Root color="red" variant="soft">

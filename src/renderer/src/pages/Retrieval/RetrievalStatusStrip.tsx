@@ -51,6 +51,18 @@ export function RetrievalStatusStrip({
                     {status.embedDim}
                   </Code>
                 </Text>
+                <Text size="1" color="gray">
+                  rerank{' '}
+                  <Code size="1" variant="ghost">
+                    {status.rerankModel}
+                  </Code>
+                </Text>
+                <Text size="1" color="gray">
+                  transform{' '}
+                  <Code size="1" variant="ghost">
+                    {status.transformModel}
+                  </Code>
+                </Text>
               </>
             ) : null}
             {sidecarReady && isLoading && !status ? (
@@ -87,7 +99,21 @@ export function RetrievalStatusStrip({
               <strong>VOYAGE_API_KEY is not set.</strong> Building an index (and embedding queries)
               calls the Voyage API. Add the key in <strong>Settings</strong> and restart the
               sidecar. Searching an already-built index also re-embeds the query, so it needs the
-              key too.
+              key too. Reranking uses Voyage as well.
+            </Callout.Text>
+          </Callout.Root>
+        ) : null}
+
+        {status && !status.anthropicKeySet ? (
+          <Callout.Root color="amber" variant="soft">
+            <Callout.Icon>
+              <ExclamationTriangleIcon />
+            </Callout.Icon>
+            <Callout.Text>
+              <strong>ANTHROPIC_API_KEY is not set.</strong> Query <strong>Rewrite</strong> and{' '}
+              <strong>HyDE</strong> ask <Code size="1">{status.transformModel}</Code> to transform
+              the query first. Add the key in <strong>Settings</strong> and restart the sidecar to
+              enable them; raw search still works without it.
             </Callout.Text>
           </Callout.Root>
         ) : null}

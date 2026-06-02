@@ -6,13 +6,21 @@
 //      obvious at a glance — the whole point of owning this layer ourselves.
 
 import { useState } from 'react'
-import { Badge, Box, Card, Code, Flex, Heading, Separator, Table, Text } from '@radix-ui/themes'
-import { TableIcon } from '@radix-ui/react-icons'
-import type {
-  RetrievalHit,
-  RetrievalQueryEmbedding,
-  RetrievalSearchResult
-} from '@shared/ipc'
+import {
+  Badge,
+  Box,
+  Card,
+  Code,
+  Flex,
+  Heading,
+  Separator,
+  Table,
+  Text,
+  Tooltip
+} from '@radix-ui/themes'
+import { ArrowDownIcon, ArrowUpIcon, MinusIcon, TableIcon } from '@radix-ui/react-icons'
+import type { RetrievalHit, RetrievalQueryEmbedding, RetrievalSearchResult } from '@shared/ipc'
+import { QueryTransformPanel } from './QueryTransformPanel'
 
 const TEXT_PREVIEW_CHARS = 320
 
@@ -71,6 +79,42 @@ function provenanceBadge(hit: RetrievalHit): React.JSX.Element {
   )
 }
 
+/**
+ * The rerank reshuffle indicator: an up/down arrow comparing a hit's final rank
+ * to its pre-rerank fusedRank, so the reorder is obvious. A smaller final rank
+ * means it moved UP. Only meaningful when the result was reranked.
+ */
+function rerankMovement(hit: RetrievalHit): React.JSX.Element {
+  const delta = hit.fusedRank - hit.rank // positive == moved up
+  if (delta > 0) {
+    return (
+      <Tooltip content={`Reranked up ${delta} from fused #${hit.fusedRank}`}>
+        <Flex align="center" gap="1" style={{ color: 'var(--grass-11)' }}>
+          <ArrowUpIcon width="12" height="12" />
+          <Text size="1">{delta}</Text>
+        </Flex>
+      </Tooltip>
+    )
+  }
+  if (delta < 0) {
+    return (
+      <Tooltip content={`Reranked down ${-delta} from fused #${hit.fusedRank}`}>
+        <Flex align="center" gap="1" style={{ color: 'var(--tomato-11)' }}>
+          <ArrowDownIcon width="12" height="12" />
+          <Text size="1">{-delta}</Text>
+        </Flex>
+      </Tooltip>
+    )
+  }
+  return (
+    <Tooltip content="Unchanged by reranking">
+      <Flex align="center" gap="1" style={{ color: 'var(--gray-9)' }}>
+        <MinusIcon width="12" height="12" />
+      </Flex>
+    </Tooltip>
+  )
+}
+
 export interface SearchResultsProps {
   result: RetrievalSearchResult
 }
@@ -78,6 +122,10 @@ export interface SearchResultsProps {
 export function SearchResults({ result }: SearchResultsProps): React.JSX.Element {
   return (
     <Flex direction="column" gap="4">
+      {result.transform.mode !== 'raw' ? (
+        <QueryTransformPanel transform={result.transform} />
+      ) : null}
+
       <QueryEmbeddingPanel embedding={result.queryEmbedding} />
 
       <Card size="2">
@@ -109,10 +157,22 @@ export function SearchResults({ result }: SearchResultsProps): React.JSX.Element
               <Code size="1">{result.topK}</Code>.
             </Text>
           </Flex>
+          {result.reranked ? (
+            <Flex align="center" gap="2" wrap="wrap">
+              <Badge color="iris" variant="soft" size="1">
+                reranked
+              </Badge>
+              <Text size="1" color="gray">
+                fused candidates reordered by{' '}
+                <Code size="1">{result.rerankModel ?? 'Voyage rerank'}</Code> — each hit shows its
+                final rank with its pre-rerank fused rank.
+              </Text>
+            </Flex>
+          ) : null}
         </Flex>
       </Card>
 
-      <HitsTable hits={result.hits} />
+      <HitsTable hits={result.hits} reranked={result.reranked} />
     </Flex>
   )
 }
@@ -158,7 +218,13 @@ function QueryEmbeddingPanel({
   )
 }
 
-function HitsTable({ hits }: { hits: RetrievalHit[] }): React.JSX.Element {
+function HitsTable({
+  hits,
+  reranked
+}: {
+  hits: RetrievalHit[]
+  reranked: boolean
+}): React.JSX.Element {
   if (hits.length === 0) {
     return (
       <Card size="2">
@@ -172,18 +238,18 @@ function HitsTable({ hits }: { hits: RetrievalHit[] }): React.JSX.Element {
   return (
     <Box>
       <Heading size="2" mb="2">
-        Fused hits ({hits.length})
+        {reranked ? 'Reranked hits' : 'Fused hits'} ({hits.length})
       </Heading>
       <Flex direction="column" gap="3">
         {hits.map((hit) => (
-          <HitCard key={hit.chunk.chunkId} hit={hit} />
+          <HitCard key={hit.chunk.chunkId} hit={hit} reranked={reranked} />
         ))}
       </Flex>
     </Box>
   )
 }
 
-function HitCard({ hit }: { hit: RetrievalHit }): React.JSX.Element {
+function HitCard({ hit, reranked }: { hit: RetrievalHit; reranked: boolean }): React.JSX.Element {
   const [expanded, setExpanded] = useState(false)
   const { chunk } = hit
   const isTruncatable = chunk.text.length > TEXT_PREVIEW_CHARS
@@ -193,18 +259,34 @@ function HitCard({ hit }: { hit: RetrievalHit }): React.JSX.Element {
   return (
     <Card size="2">
       <Flex direction="column" gap="3">
-        {/* Rank + fused score + ranker provenance */}
+        {/* Rank (+ pre-rerank fused rank when reordered) + scores + provenance */}
         <Flex align="center" justify="between" gap="3" wrap="wrap">
           <Flex align="center" gap="3" wrap="wrap">
             <Badge color="gray" variant="solid" size="2">
               #{hit.rank}
             </Badge>
+            {reranked ? (
+              <Flex align="center" gap="2">
+                {rerankMovement(hit)}
+                <Text size="1" color="gray">
+                  fused #{hit.fusedRank}
+                </Text>
+              </Flex>
+            ) : null}
             <Text size="2">
               fused{' '}
               <Code size="2" variant="soft">
                 {hit.fusedScore.toFixed(4)}
               </Code>
             </Text>
+            {reranked && hit.rerankScore != null ? (
+              <Text size="2">
+                rerank{' '}
+                <Code size="2" variant="soft" color="iris">
+                  {hit.rerankScore.toFixed(4)}
+                </Code>
+              </Text>
+            ) : null}
             {provenanceBadge(hit)}
           </Flex>
           <Flex align="center" gap="2" wrap="wrap">
@@ -250,6 +332,17 @@ function HitCard({ hit }: { hit: RetrievalHit }): React.JSX.Element {
               <Table.Cell align="right">{rank(hit.lexicalRank)}</Table.Cell>
               <Table.Cell align="right">{num(hit.lexicalScore, 4)}</Table.Cell>
             </Table.Row>
+            {reranked ? (
+              <Table.Row>
+                <Table.RowHeaderCell>
+                  <Badge color="iris" variant="soft" size="1">
+                    rerank
+                  </Badge>
+                </Table.RowHeaderCell>
+                <Table.Cell align="right">{rank(hit.rank)}</Table.Cell>
+                <Table.Cell align="right">{num(hit.rerankScore, 4)}</Table.Cell>
+              </Table.Row>
+            ) : null}
           </Table.Body>
         </Table.Root>
 

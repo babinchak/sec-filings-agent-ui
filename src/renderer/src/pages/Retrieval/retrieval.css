@@ -27,3 +27,32 @@
   line-height: 1.55;
   color: var(--gray-12);
 }
+
+/* Query-transform panel: the original / rewritten query lines read as prose. */
+.rl-transform-original {
+  display: block;
+  color: var(--gray-11);
+}
+.rl-transform-rewritten {
+  display: block;
+  color: var(--gray-12);
+  font-weight: 500;
+}
+
+/* The HyDE hypothetical-answer document: a quoted monospace block so it reads
+   as generated text distinct from the user's query. */
+.rl-hyde-doc {
+  border-left: 3px solid var(--iris-7);
+  padding: var(--space-2) var(--space-3);
+  background: var(--gray-2);
+  border-radius: var(--radius-2);
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+/* The exact text each ranker consumed — wrap rather than overflow the card. */
+.rl-transform-rankertext {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-width: 100%;
+}

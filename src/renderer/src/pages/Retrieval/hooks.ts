@@ -16,7 +16,9 @@ import type {
   RetrievalBuildResult,
   RetrievalEnvStatus,
   RetrievalQueryEmbedding,
+  RetrievalQueryMode,
   RetrievalSearchResult,
+  RetrievalTransform,
   SidecarStatus
 } from '@shared/ipc'
 
@@ -106,16 +108,34 @@ export const DEFAULT_KNOBS: SearchKnobs = {
   lexicalWeight: 1
 }
 
+/**
+ * The query-time stages layered on top of the fusion knobs: how the raw query is
+ * transformed before retrieval (raw / rewrite / HyDE) and whether a Voyage rerank
+ * pass reorders the fused candidates. Kept separate from SearchKnobs so the
+ * "reset knobs" affordance only touches the fusion numbers.
+ */
+export interface SearchStages {
+  queryMode: RetrievalQueryMode
+  rerank: boolean
+}
+
+/** Contract defaults for the query-time stages (see RetrievalApi.search optionals). */
+export const DEFAULT_STAGES: SearchStages = {
+  queryMode: 'raw',
+  rerank: false
+}
+
 export interface SearchInput {
   ref: FilingRef
   query: string
   knobs: SearchKnobs
+  stages: SearchStages
 }
 
-/** Run a hybrid search over a built index with the supplied knobs. */
+/** Run a hybrid search over a built index with the supplied knobs + query-time stages. */
 export function useSearch(): UseMutationResult<RetrievalSearchResult, Error, SearchInput> {
   return useMutation({
-    mutationFn: ({ ref, query, knobs }: SearchInput) =>
+    mutationFn: ({ ref, query, knobs, stages }: SearchInput) =>
       window.api.retrieval.search({
         ...ref,
         query,
@@ -123,7 +143,9 @@ export function useSearch(): UseMutationResult<RetrievalSearchResult, Error, Sea
         candidateK: knobs.candidateK,
         rrfK: knobs.rrfK,
         denseWeight: knobs.denseWeight,
-        lexicalWeight: knobs.lexicalWeight
+        lexicalWeight: knobs.lexicalWeight,
+        queryMode: stages.queryMode,
+        rerank: stages.rerank
       })
   })
 }
@@ -132,5 +154,26 @@ export function useSearch(): UseMutationResult<RetrievalSearchResult, Error, Sea
 export function useEmbedQuery(): UseMutationResult<RetrievalQueryEmbedding, Error, string> {
   return useMutation({
     mutationFn: (query: string) => window.api.retrieval.embedQuery({ query })
+  })
+}
+
+export interface TransformQueryInput {
+  query: string
+  mode: 'rewrite' | 'hyde'
+}
+
+/**
+ * Preview a query transform (rewrite / HyDE) WITHOUT running a full search — the
+ * "Preview transform" affordance. Needs the Anthropic key; the sidecar rejects
+ * with a descriptive Error when it is missing.
+ */
+export function useTransformQuery(): UseMutationResult<
+  RetrievalTransform,
+  Error,
+  TransformQueryInput
+> {
+  return useMutation({
+    mutationFn: ({ query, mode }: TransformQueryInput) =>
+      window.api.retrieval.transformQuery({ query, mode })
   })
 }
