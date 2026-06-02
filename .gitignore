@@ -11,3 +11,10 @@ out
 # Local secrets — the app stores secrets in userData via safeStorage; never commit env files
 .env
 .env.*
+
+# Python sidecar — the venv is provisioned locally via `uv sync`; never commit it
+sidecar/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

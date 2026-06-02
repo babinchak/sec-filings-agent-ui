@@ -1,0 +1,16 @@
+[project]
+name = "sec-filings-sidecar"
+version = "0.1.0"
+description = "Local FastAPI sidecar that wraps edgartools for the SEC Filings Agent UI's EDGAR Tools page."
+requires-python = ">=3.12"
+dependencies = [
+    "edgartools>=5.31.5",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "pydantic>=2",
+    "pydantic-settings>=2",
+]
+
+# This is not an installable package — uv just manages the .venv and its deps.
+[tool.uv]
+package = false
