@@ -5,7 +5,8 @@ import {
   MagnifyingGlassIcon,
   FileTextIcon,
   TableIcon,
-  LayersIcon
+  LayersIcon,
+  MixIcon
 } from '@radix-ui/react-icons'
 import type { ReactNode } from 'react'
 import './sidebar.css'
@@ -13,6 +14,7 @@ import './sidebar.css'
 const NAV = [
   { to: '/financebench', label: 'FinanceBench', icon: <BarChartIcon /> },
   { to: '/edgar-tools', label: 'EDGAR Tools', icon: <MagnifyingGlassIcon /> },
+  { to: '/tool-bench', label: 'Tool Bench', icon: <MixIcon /> },
   { to: '/workbench', label: 'Workbench', icon: <TableIcon /> },
   { to: '/retrieval', label: 'Retrieval Lab', icon: <LayersIcon /> },
   { to: '/filings', label: 'SEC Filings', icon: <FileTextIcon /> }

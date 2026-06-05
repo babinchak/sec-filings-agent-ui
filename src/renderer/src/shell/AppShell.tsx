@@ -4,6 +4,7 @@ import { Sidebar } from './Sidebar'
 import { Header } from './Header'
 import FinanceBench from '../pages/FinanceBench'
 import EdgarTools from '../pages/EdgarTools'
+import ToolBench from '../pages/ToolBench'
 import Workbench from '../pages/Workbench'
 import Retrieval from '../pages/Retrieval'
 import Filings from '../pages/Filings'
@@ -22,6 +23,7 @@ export function AppShell(): React.JSX.Element {
               <Route path="/" element={<Navigate to="/financebench" replace />} />
               <Route path="/financebench" element={<FinanceBench />} />
               <Route path="/edgar-tools" element={<EdgarTools />} />
+              <Route path="/tool-bench" element={<ToolBench />} />
               <Route path="/workbench" element={<Workbench />} />
               <Route path="/retrieval" element={<Retrieval />} />
               <Route path="/filings" element={<Filings />} />

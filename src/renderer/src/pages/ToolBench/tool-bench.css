@@ -1,0 +1,80 @@
+/* Tool Bench styling. Uses Radix gray/accent tokens so it tracks the
+   indigo/slate theme and flips with light/dark, matching edgar-tools.css. */
+
+/* Left-rail tool buttons. */
+.tb-tool {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-2);
+  background: transparent;
+  cursor: pointer;
+  color: var(--gray-12);
+}
+.tb-tool:hover {
+  background: var(--gray-a3);
+}
+.tb-tool--active {
+  background: var(--accent-a3);
+  border-color: var(--accent-a6);
+}
+
+/* "Sidecar not ready" dot on a sidecar tool. */
+.tb-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber-9);
+  flex-shrink: 0;
+}
+
+/* Ticker autocomplete option rows. */
+.tb-ticker-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-2);
+  background: transparent;
+  cursor: pointer;
+  color: var(--gray-12);
+}
+.tb-ticker-option:hover {
+  background: var(--accent-a3);
+}
+
+/* tableId quick-pick chips + history buttons reset native button chrome. */
+.tb-chip,
+.tb-history {
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  display: block;
+  width: 100%;
+}
+.tb-chip {
+  width: auto;
+}
+
+/* Raw-JSON result block. */
+.tb-json-scroll {
+  max-height: 460px;
+  overflow: auto;
+  background: var(--gray-2);
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-3);
+}
+.tb-json {
+  display: block;
+  white-space: pre;
+  padding: var(--space-3);
+  font-family: var(--code-font-family, monospace);
+  font-size: var(--font-size-1);
+  line-height: 1.5;
+  color: var(--gray-12);
+}
