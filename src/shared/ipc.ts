@@ -624,6 +624,119 @@ export interface RetrievalJudgeRequest {
 }
 
 // ---------------------------------------------------------------------------
+// Agent (the e2e finance agent loop). An Anthropic tool-use loop running INSIDE
+// the sidecar that orchestrates the curated agent tools — resolve a filing, walk
+// the progressive table ladder, query XBRL, search the prose, and do
+// deterministic math — to answer a finance question with a fully inspectable
+// reasoning trace. The loop calls the sidecar's OWN service functions in-process
+// (no HTTP hop), mirroring how the retrieval judge calls Anthropic directly.
+// Needs ANTHROPIC_API_KEY; the search tool additionally needs VOYAGE_API_KEY.
+// agent.<method> maps 1:1 to POST /agent/<method>.
+// ---------------------------------------------------------------------------
+
+/** The curated tool surface the agent can call (one Anthropic tool def each). */
+export type AgentToolName =
+  | 'resolve_filing'
+  | 'list_tables'
+  | 'describe_table'
+  | 'fetch_table'
+  | 'financials'
+  | 'xbrl_query'
+  | 'search_filing'
+  | 'compute'
+
+/** Why the loop stopped: a final answer, the round cap, or a hard error. */
+export type AgentStopReason = 'answered' | 'max_steps' | 'error'
+
+/** Anthropic token usage summed across every turn of one run. */
+export interface AgentUsage {
+  inputTokens: number
+  outputTokens: number
+}
+
+/** One assistant text block (the agent's reasoning between/before tool calls). */
+export interface AgentMessageStep {
+  kind: 'message'
+  text: string
+}
+
+/** One tool invocation the agent requested, paired with its outcome. */
+export interface AgentToolStep {
+  kind: 'tool'
+  /** The Anthropic tool_use id, linking this call to its result. */
+  callId: string
+  tool: AgentToolName
+  /** The arguments the model passed to the tool. */
+  args: Record<string, unknown>
+  ok: boolean
+  durationMs: number
+  /** One-line human summary of the outcome (always present). */
+  summary: string
+  /** The structured result the tool returned (the same JSON the model saw); null on error. */
+  result: unknown
+  /** Error message when `ok` is false, else null. */
+  error: string | null
+}
+
+/** One step of the agent's reasoning trace. */
+export type AgentStep = AgentMessageStep | AgentToolStep
+
+/** The full transcript of one agent run over a finance question. */
+export interface AgentRunResult {
+  question: string
+  /** The Anthropic model that drove the loop. */
+  model: string
+  /** The final grounded answer in Markdown (empty unless stopReason === 'answered'). */
+  answer: string
+  /** Ordered trace: interleaved assistant messages and tool calls. */
+  steps: AgentStep[]
+  /** Distinct filings the agent resolved/touched — the citation anchors. */
+  filings: LiveFilingMeta[]
+  stopReason: AgentStopReason
+  /** Tool-use rounds the loop actually ran. */
+  rounds: number
+  maxRounds: number
+  usage: AgentUsage
+  elapsedMs: number
+  /** Set when stopReason === 'error', else null. */
+  error: string | null
+}
+
+/** Catalog entry describing one agent tool (drives the capability panel). */
+export interface AgentToolInfo {
+  name: AgentToolName
+  summary: string
+  /** Whether this tool needs a built retrieval index (and so VOYAGE_API_KEY). */
+  needsRetrieval: boolean
+}
+
+/** Environment snapshot for the Agent page — gates the run on the Anthropic key. */
+export interface AgentEnvStatus {
+  /** Gates the whole loop. */
+  anthropicKeySet: boolean
+  /** Gates the `search_filing` (hybrid retrieval) tool only. */
+  voyageKeySet: boolean
+  /** Default Anthropic model the loop uses. */
+  model: string
+  /** Default max tool-use rounds. */
+  maxRounds: number
+  tools: AgentToolInfo[]
+}
+
+/** Ask the agent a finance question; the optional filing hint biases the target. */
+export interface AgentAskRequest {
+  question: string
+  /** Optional filing hint to bias the agent toward a specific company. */
+  ticker?: string
+  fiscalYear?: number
+  form?: string
+  /** Override the loop's max tool-use rounds (default from status). */
+  maxRounds?: number
+  /** Anthropic model override. */
+  model?: string
+}
+
+// ---------------------------------------------------------------------------
 // window.api surface (the typed preload contextBridge contract)
 // ---------------------------------------------------------------------------
 
@@ -683,10 +796,7 @@ export interface EdgarLiveApi {
 
 /** The deterministic expression evaluator (table math), proxied to the sidecar. */
 export interface ComputeApi {
-  evaluate(input: {
-    expression: string
-    bindings?: Record<string, number>
-  }): Promise<ComputeResult>
+  evaluate(input: { expression: string; bindings?: Record<string, number> }): Promise<ComputeResult>
   functions(): Promise<ComputeFunctionDoc[]>
 }
 
@@ -731,6 +841,17 @@ export interface RetrievalApi {
   judge(req: RetrievalJudgeRequest): Promise<RetrievalJudgment>
 }
 
+/**
+ * The e2e finance agent loop, proxied to the sidecar. `ask` runs a multi-round
+ * Anthropic tool-use loop that orchestrates the curated agent tools and returns
+ * the full inspectable transcript. Needs ANTHROPIC_API_KEY; rejects with a
+ * descriptive Error when the sidecar is not ready or the key is missing.
+ */
+export interface AgentApi {
+  status(): Promise<AgentEnvStatus>
+  ask(req: AgentAskRequest): Promise<AgentRunResult>
+}
+
 export interface FinanceBenchApi {
   list(opts?: { refresh?: boolean }): Promise<FinanceBenchRecord[]>
   curatedIds(): Promise<string[]>
@@ -752,6 +873,7 @@ export interface Api {
   edgarLive: EdgarLiveApi
   compute: ComputeApi
   retrieval: RetrievalApi
+  agent: AgentApi
 }
 
 /** Canonical IPC channel names (single source of truth for main + preload). */
@@ -818,6 +940,10 @@ export const IpcChannels = {
     embedQuery: 'retrieval:embedQuery',
     transformQuery: 'retrieval:transformQuery',
     judge: 'retrieval:judge'
+  },
+  agent: {
+    status: 'agent:status',
+    ask: 'agent:ask'
   }
 } as const
 
