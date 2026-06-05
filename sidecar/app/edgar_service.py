@@ -12,6 +12,7 @@ HTTP status code; ``routes_edgar`` translates that into an ``HTTPException``.
 from __future__ import annotations
 
 import io
+import math
 import re
 import threading
 from dataclasses import dataclass
@@ -28,6 +29,40 @@ ITEM_PREVIEW_CHARS = 220
 GREP_MATCH_CAP = 20
 FINANCIAL_ROW_CAP = 50
 XBRL_ROW_CAP = 60
+
+# Table-tool caps (progressive-disclosure table ladder).
+TABLE_CATALOG_CAP = 200  # max block tables enumerated in the catalog
+TABLE_ROW_CAP = 200      # max rows materialized per table
+TABLE_COL_CAP = 12       # max data/period columns
+ROW_LABEL_PREVIEW = 8    # rowLabelsPreview length
+SAMPLE_ROWS_DEFAULT = 3  # describe_table default sampleRows
+SAMPLE_ROWS_CAP = 10     # describe_table max sampleRows
+CELL_TEXT_CAP = 80       # truncate a cell text to this many chars
+
+_STATEMENT_KINDS = ["income_statement", "balance_sheet", "cash_flow"]
+_STATEMENT_TITLES = {
+    "income_statement": "Income Statement",
+    "balance_sheet": "Balance Sheet",
+    "cash_flow": "Cash Flow Statement",
+}
+
+# Columns edgartools' financials.to_dataframe() interleaves with the real period
+# columns — XBRL metadata, NOT fiscal periods. Filtered out of a statement grid.
+_NON_PERIOD_COLS = {
+    "label",
+    "dimension",
+    "concept",
+    "standard_concept",
+    "level",
+    "abstract",
+    "is_breakdown",
+    "dimension_axis",
+    "dimension_member",
+    "dimension_member_label",
+    "dimension_label",
+    "units",
+    "decimals",
+}
 
 
 class EdgarError(Exception):
@@ -531,6 +566,107 @@ def table_markdown(ticker: str, fiscal_year: int, form: Optional[str]) -> models
     return models.LiveTableMarkdown(markdown=md)
 
 
+# ---------------------------------------------------------------------------
+# Table tools (progressive-disclosure ladder: list -> describe -> fetch)
+# ---------------------------------------------------------------------------
+
+
+def list_tables(
+    ticker: str, fiscal_year: int, form: Optional[str]
+) -> models.LiveTableCatalog:
+    """Enumerate the tables in one filing (no cell values), for citation/triage."""
+    entry = _resolve(ticker, fiscal_year, form)
+    parsed = entry.parsed
+    filing_meta = _meta_from_filing(entry.filing)
+    descriptors: List[models.LiveTableDescriptor] = []
+
+    # Statements first (stable ids, human anchors).
+    fin = getattr(parsed, "financials", None)
+    if fin is not None:
+        for kind in _STATEMENT_KINDS:
+            table_id = f"statement:{kind}"
+            try:
+                m = _materialize_table(parsed, table_id)
+            except EdgarError:
+                continue
+            descriptors.append(_descriptor_from_materialized(table_id, m))
+
+    # Block tables — delegate to the same materializer describe/fetch use, so a
+    # descriptor is computed from the identical grid (no catalog/grid drift).
+    cd = getattr(parsed, "chunked_document", None)
+    if cd is not None:
+        try:
+            blocks = list(cd.tables())
+        except Exception:  # noqa: BLE001 - a filing without block tables is fine
+            blocks = []
+        for i, blk in enumerate(blocks[:TABLE_CATALOG_CAP]):
+            try:
+                m = _materialize_from_markdown(blk.to_markdown(), f"Table {i + 1}")
+            except Exception:  # noqa: BLE001 - skip unrenderable blocks
+                continue
+            descriptors.append(_descriptor_from_materialized(f"block:{i}", m))
+
+    return models.LiveTableCatalog(
+        filing=filing_meta,
+        tableCount=len(descriptors),
+        tables=descriptors,
+    )
+
+
+def describe_table(
+    ticker: str,
+    fiscal_year: int,
+    form: Optional[str],
+    table_id: str,
+    sample_rows: Optional[int] = None,
+) -> models.LiveTableSchema:
+    """Columns + all row labels (the addressable vocabulary) + a few sample rows."""
+    parsed = _resolve(ticker, fiscal_year, form).parsed
+    m = _materialize_table(parsed, table_id)
+    if sample_rows is None:
+        n = SAMPLE_ROWS_DEFAULT
+    else:
+        n = max(0, min(int(sample_rows), SAMPLE_ROWS_CAP))
+    return models.LiveTableSchema(
+        tableId=table_id,
+        title=m.title,
+        source=m.source,
+        section=m.section,
+        unit=None,
+        columns=_columns_models(m),
+        periods=list(m.columns),
+        # rowLabels is the returned (capped) vocabulary; rowCount is the true
+        # size, so a shorter rowLabels than rowCount signals a row-cap truncation.
+        rowLabels=[str(r["label"]) for r in m.rows],
+        rowCount=m.full_row_count,
+        colCount=m.full_col_count,
+        sampleRows=_row_models(m, limit=n),
+        markdown=m.markdown,
+    )
+
+
+def fetch_table(
+    ticker: str, fiscal_year: int, form: Optional[str], table_id: str
+) -> models.LiveTableGrid:
+    """Fully addressable multi-period grid for one table."""
+    parsed = _resolve(ticker, fiscal_year, form).parsed
+    m = _materialize_table(parsed, table_id)
+    truncated = (m.full_row_count > len(m.rows)) or (m.full_col_count > len(m.columns))
+    return models.LiveTableGrid(
+        tableId=table_id,
+        title=m.title,
+        source=m.source,
+        section=m.section,
+        unit=None,
+        columns=_columns_models(m),
+        periods=list(m.columns),
+        rows=_row_models(m),
+        rowCount=m.full_row_count,
+        colCount=m.full_col_count,
+        truncated=truncated,
+    )
+
+
 def context(ticker: str, fiscal_year: int, form: Optional[str]) -> models.LiveContext:
     parsed = _resolve(ticker, fiscal_year, form).parsed
     try:
@@ -598,3 +734,261 @@ def _call_getter(fin: Any, name: str) -> Optional[float]:
         return _to_float(getter())
     except Exception:  # noqa: BLE001
         return None
+
+
+# ---------------------------------------------------------------------------
+# Table-tool helpers (materialize once, project into the three DTOs)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _Materialized:
+    """One table reduced to a faithful, addressable grid (the shared source)."""
+
+    title: str
+    source: str  # "statement" | "block"
+    section: str
+    markdown: Optional[str]
+    columns: List[str]
+    # rows: [{label: str, dimension: bool, cells: [(text: str, value: Optional[float])]}]
+    rows: List[Dict[str, Any]]
+    # True pre-cap sizes (columns/rows above may be capped) — drives `truncated`
+    # and keeps rowCount/colCount honest about the table's real shape.
+    full_row_count: int
+    full_col_count: int
+
+
+def _parse_cell_number(text: Any) -> Optional[float]:
+    """Parse a rendered cell ('$52,862', '(1,200)', '12.4%') to a float."""
+    s = str(text).strip()
+    if s in ("", "-", "—", "–", "N/A", "n/a", "NA", "na", "None"):
+        return None
+    neg = s.startswith("(") and s.endswith(")")
+    s = s.strip("()").replace("$", "").replace(",", "").replace("%", "").strip()
+    if not s:
+        return None
+    try:
+        v = float(s)
+    except ValueError:
+        return None
+    return -v if neg else v
+
+
+def _fmt_cell(value: Optional[float]) -> str:
+    """Render a statement value as a plain grouped number ('' for None)."""
+    if value is None or not math.isfinite(value):
+        return ""
+    if value == int(value):
+        return f"{value:,.0f}"
+    return f"{value:,.4g}"
+
+
+def _parse_markdown_table(md: str) -> Tuple[List[str], List[Tuple[str, List[str]]]]:
+    """Split a markdown table into (column headers, [(row_label, data_cells)])."""
+    lines = [ln for ln in md.splitlines() if "|" in ln]
+    if not lines:
+        return ([], [])
+
+    def cells(ln: str) -> List[str]:
+        parts = [p.strip() for p in ln.split("|")]
+        # Drop one leading and one trailing empty cell produced by outer pipes.
+        if parts and parts[0] == "":
+            parts = parts[1:]
+        if parts and parts[-1] == "":
+            parts = parts[:-1]
+        return parts
+
+    def is_sep(parts: List[str]) -> bool:
+        if not parts:
+            return False
+        has_dash = False
+        for p in parts:
+            if p == "":
+                continue
+            if not re.fullmatch(r":?-+:?", p):
+                return False
+            has_dash = True
+        return has_dash
+
+    header = cells(lines[0])
+    body = lines[1:]
+    if body:
+        first_body = cells(body[0])
+        # Skip a separator row ('| --- | --- |') only when it spans the header
+        # width — a ragged all-dash line is more likely a real data row.
+        if is_sep(first_body) and len(first_body) == len(header):
+            body = body[1:]
+
+    # First header cell labels the row-label column; the rest are data columns.
+    # Always drop it (even a 1-cell header) so cell[0] is consistently the label.
+    columns = header[1:]
+
+    rows: List[Tuple[str, List[str]]] = []
+    for ln in body:
+        parts = cells(ln)
+        if not parts:
+            continue
+        row_label = parts[0]
+        data = parts[1:]
+        if columns:
+            data = (data + [""] * len(columns))[: len(columns)]
+        rows.append((row_label, data))
+    return (columns, rows)
+
+
+def _period_columns(df: Any) -> List[Any]:
+    """The real period columns of a financials DataFrame.
+
+    ``to_dataframe()`` interleaves XBRL metadata columns (concept, level,
+    abstract, dimension_*) with period columns like '2022-12-31 (FY)'. Keep only
+    the period-looking ones so a statement grid's 'periods' are fiscal periods,
+    not metadata. Falls back to "everything that isn't known metadata" if the
+    positive match finds nothing (unusual column naming).
+    """
+    out = [
+        c
+        for c in df.columns
+        if str(c) not in _NON_PERIOD_COLS
+        and ("(FY)" in str(c) or re.match(r"^\d{4}", str(c)))
+    ]
+    if not out:
+        out = [c for c in df.columns if str(c) not in _NON_PERIOD_COLS]
+    return out
+
+
+def _materialize_from_df(df: Any, title: str) -> _Materialized:
+    """Materialize a financials DataFrame into a multi-period grid."""
+    period_cols_all = _period_columns(df)
+    period_cols = period_cols_all[:TABLE_COL_CAP]
+    columns = [str(c) for c in period_cols]
+    has_dim = "dimension" in df.columns
+    rows: List[Dict[str, Any]] = []
+    for _, r in df.iterrows():
+        cells = [
+            (_fmt_cell(_to_float(r.get(c))), _to_float(r.get(c)))
+            for c in period_cols
+        ]
+        rows.append(
+            {
+                "label": _safe_str(r.get("label", "")),
+                "dimension": bool(r.get("dimension")) if has_dim else False,
+                "cells": cells,
+            }
+        )
+        if len(rows) >= TABLE_ROW_CAP:
+            break
+    return _Materialized(
+        title=title,
+        source="statement",
+        section="Financial Statements",
+        markdown=None,
+        columns=columns,
+        rows=rows,
+        full_row_count=int(df.shape[0]),
+        full_col_count=len(period_cols_all),
+    )
+
+
+def _materialize_from_markdown(md: str, title: str) -> _Materialized:
+    """Materialize a rendered markdown table block into a grid (faithful text)."""
+    columns_all, mdrows = _parse_markdown_table(md)
+    columns = columns_all[:TABLE_COL_CAP]
+    rows: List[Dict[str, Any]] = []
+    for (row_label, data) in mdrows[:TABLE_ROW_CAP]:
+        data = data[: len(columns)]
+        cells = [(t, _parse_cell_number(t)) for t in data]
+        rows.append({"label": str(row_label), "dimension": False, "cells": cells})
+    return _Materialized(
+        title=title,
+        source="block",
+        section="",
+        markdown=md,
+        columns=columns,
+        rows=rows,
+        full_row_count=len(mdrows),
+        full_col_count=len(columns_all),
+    )
+
+
+def _materialize_table(parsed: Any, table_id: str) -> _Materialized:
+    """Resolve a tableId to a faithful grid; raise EdgarError on bad ids."""
+    if table_id.startswith("statement:"):
+        kind = table_id.split(":", 1)[1]
+        if kind not in _STATEMENT_KINDS:
+            raise EdgarError(f"Unknown tableId '{table_id}'.", 404)
+        df = _statement_df(parsed, kind)  # raises EdgarError if absent
+        return _materialize_from_df(df, _STATEMENT_TITLES[kind])
+
+    if table_id.startswith("block:"):
+        try:
+            idx = int(table_id.split(":", 1)[1])
+        except ValueError:
+            raise EdgarError(f"Unknown tableId '{table_id}'.", 404)
+        cd = getattr(parsed, "chunked_document", None)
+        if cd is None:
+            raise EdgarError("This filing has no chunked document.", 404)
+        blocks = list(cd.tables())
+        if idx < 0 or idx >= len(blocks):
+            raise EdgarError(
+                f"Table index {idx} out of range (0..{len(blocks) - 1}).", 404
+            )
+        return _materialize_from_markdown(
+            blocks[idx].to_markdown(), f"Table {idx + 1}"
+        )
+
+    raise EdgarError(f"Unknown tableId '{table_id}'.", 404)
+
+
+def _columns_models(m: _Materialized) -> List[models.LiveTableColumn]:
+    return [
+        models.LiveTableColumn(colId=f"c{j}", label=lbl)
+        for j, lbl in enumerate(m.columns)
+    ]
+
+
+def _row_models(
+    m: _Materialized, limit: Optional[int] = None
+) -> List[models.LiveTableRow]:
+    source_rows = m.rows[:limit] if limit is not None else m.rows
+    out: List[models.LiveTableRow] = []
+    for i, row in enumerate(source_rows):
+        cells = [
+            models.LiveTableCell(
+                colId=f"c{j}",
+                period=(m.columns[j] if j < len(m.columns) else ""),
+                text=str(text)[:CELL_TEXT_CAP],
+                value=val,
+            )
+            for j, (text, val) in enumerate(row["cells"])
+        ]
+        out.append(
+            models.LiveTableRow(
+                rowId=f"r{i}",
+                label=str(row["label"])[:CELL_TEXT_CAP],
+                dimension=row["dimension"],
+                cells=cells,
+            )
+        )
+    return out
+
+
+def _numeric_density(m: _Materialized) -> float:
+    total = sum(len(r["cells"]) for r in m.rows)
+    nonnull = sum(1 for r in m.rows for (_, v) in r["cells"] if v is not None)
+    return (nonnull / total) if total else 0.0
+
+
+def _descriptor_from_materialized(
+    table_id: str, m: _Materialized
+) -> models.LiveTableDescriptor:
+    return models.LiveTableDescriptor(
+        tableId=table_id,
+        title=m.title,
+        source=m.source,
+        section=m.section,
+        periods=list(m.columns),
+        rowCount=m.full_row_count,
+        colCount=m.full_col_count,
+        rowLabelsPreview=[str(r["label"]) for r in m.rows[:ROW_LABEL_PREVIEW]],
+        numericDensity=round(_numeric_density(m), 4),
+    )

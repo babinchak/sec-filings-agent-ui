@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 RenderFormat = Literal["text", "markdown", "html"]
 StatementKind = Literal["income_statement", "balance_sheet", "cash_flow"]
+TableSource = Literal["statement", "block"]
 
 
 # ---------------------------------------------------------------------------
@@ -54,6 +55,15 @@ class SearchRequest(BaseModel):
     query: str
     forms: Optional[str] = None
     limit: Optional[int] = None
+
+
+class DescribeTableRequest(FilingRef):
+    tableId: str
+    sampleRows: Optional[int] = None
+
+
+class FetchTableRequest(FilingRef):
+    tableId: str
 
 
 # ---------------------------------------------------------------------------
@@ -169,6 +179,72 @@ class LiveChunkStats(BaseModel):
 
 class LiveTableMarkdown(BaseModel):
     markdown: str
+
+
+class LiveTableCell(BaseModel):
+    colId: str
+    period: str
+    text: str
+    value: Optional[float] = None
+
+
+class LiveTableColumn(BaseModel):
+    colId: str
+    label: str
+
+
+class LiveTableRow(BaseModel):
+    rowId: str
+    label: str
+    dimension: bool
+    cells: List[LiveTableCell]
+
+
+class LiveTableDescriptor(BaseModel):
+    tableId: str
+    title: str
+    source: TableSource
+    section: str
+    periods: List[str]
+    rowCount: int
+    colCount: int
+    rowLabelsPreview: List[str]
+    numericDensity: float
+
+
+class LiveTableCatalog(BaseModel):
+    filing: LiveFilingMeta
+    tableCount: int
+    tables: List[LiveTableDescriptor]
+
+
+class LiveTableSchema(BaseModel):
+    tableId: str
+    title: str
+    source: TableSource
+    section: str
+    unit: Optional[str] = None
+    columns: List[LiveTableColumn]
+    periods: List[str]
+    rowLabels: List[str]
+    rowCount: int
+    colCount: int
+    sampleRows: List[LiveTableRow]
+    markdown: Optional[str] = None
+
+
+class LiveTableGrid(BaseModel):
+    tableId: str
+    title: str
+    source: TableSource
+    section: str
+    unit: Optional[str] = None
+    columns: List[LiveTableColumn]
+    periods: List[str]
+    rows: List[LiveTableRow]
+    rowCount: int
+    colCount: int
+    truncated: bool
 
 
 class LiveContext(BaseModel):

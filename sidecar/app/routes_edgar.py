@@ -111,6 +111,28 @@ def table_markdown(req: models.FilingRef) -> models.LiveTableMarkdown:
     return _guard(svc.table_markdown, req.ticker, req.fiscalYear, req.form)
 
 
+@router.post("/listTables", response_model=models.LiveTableCatalog)
+def list_tables(req: models.FilingRef) -> models.LiveTableCatalog:
+    return _guard(svc.list_tables, req.ticker, req.fiscalYear, req.form)
+
+
+@router.post("/describeTable", response_model=models.LiveTableSchema)
+def describe_table(req: models.DescribeTableRequest) -> models.LiveTableSchema:
+    return _guard(
+        svc.describe_table,
+        req.ticker,
+        req.fiscalYear,
+        req.form,
+        req.tableId,
+        req.sampleRows,
+    )
+
+
+@router.post("/fetchTable", response_model=models.LiveTableGrid)
+def fetch_table(req: models.FetchTableRequest) -> models.LiveTableGrid:
+    return _guard(svc.fetch_table, req.ticker, req.fiscalYear, req.form, req.tableId)
+
+
 @router.post("/context", response_model=models.LiveContext)
 def context(req: models.FilingRef) -> models.LiveContext:
     return _guard(svc.context, req.ticker, req.fiscalYear, req.form)
