@@ -1,0 +1,49 @@
+/* Agent page styling. Uses Radix gray/accent tokens so it tracks the
+   indigo/slate theme and flips with light/dark, matching tool-bench.css. */
+
+/* Pre-wrap answer + message text — we render prose without a markdown library,
+   so newlines and spacing are preserved verbatim. */
+.agent-pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* The prominent final-answer card sits at the top of the transcript. */
+.agent-answer {
+  border: 1px solid var(--accent-a6);
+  background: var(--accent-a2);
+}
+
+/* One tool step. A subtle left accent rail makes the reasoning trace scannable;
+   the error variant tints red. */
+.agent-tool-step {
+  border-left: 3px solid var(--gray-a6);
+}
+.agent-tool-step--error {
+  border-left-color: var(--red-9);
+  background: var(--red-a2);
+}
+
+/* Compact inline args rendered as JSON — wraps instead of scrolling so short
+   arg objects stay on one line and long ones flow. */
+.agent-args {
+  white-space: pre-wrap;
+  word-break: break-word;
+  display: inline-block;
+  font-family: var(--code-font-family, monospace);
+  font-size: var(--font-size-1);
+  line-height: 1.5;
+  color: var(--gray-12);
+}
+
+/* Collapsible raw-result toggle resets native <summary> chrome. */
+.agent-raw-toggle {
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  color: var(--accent-11);
+  font-size: var(--font-size-1);
+}
+.agent-raw-toggle::-webkit-details-marker {
+  display: none;
+}

@@ -2,6 +2,7 @@ import { Box, Flex, ScrollArea, Text } from '@radix-ui/themes'
 import { NavLink } from 'react-router-dom'
 import {
   BarChartIcon,
+  ChatBubbleIcon,
   MagnifyingGlassIcon,
   FileTextIcon,
   TableIcon,
@@ -12,6 +13,7 @@ import type { ReactNode } from 'react'
 import './sidebar.css'
 
 const NAV = [
+  { to: '/agent', label: 'Agent', icon: <ChatBubbleIcon /> },
   { to: '/financebench', label: 'FinanceBench', icon: <BarChartIcon /> },
   { to: '/edgar-tools', label: 'EDGAR Tools', icon: <MagnifyingGlassIcon /> },
   { to: '/tool-bench', label: 'Tool Bench', icon: <MixIcon /> },

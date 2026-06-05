@@ -2,6 +2,7 @@ import { Box, Flex, ScrollArea, Separator } from '@radix-ui/themes'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
+import Agent from '../pages/Agent'
 import FinanceBench from '../pages/FinanceBench'
 import EdgarTools from '../pages/EdgarTools'
 import ToolBench from '../pages/ToolBench'
@@ -21,6 +22,7 @@ export function AppShell(): React.JSX.Element {
           <Box p="5">
             <Routes>
               <Route path="/" element={<Navigate to="/financebench" replace />} />
+              <Route path="/agent" element={<Agent />} />
               <Route path="/financebench" element={<FinanceBench />} />
               <Route path="/edgar-tools" element={<EdgarTools />} />
               <Route path="/tool-bench" element={<ToolBench />} />
