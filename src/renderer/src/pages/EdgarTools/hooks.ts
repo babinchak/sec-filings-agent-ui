@@ -26,7 +26,10 @@ import type {
   LiveSearch,
   LiveSections,
   LiveStructure,
+  LiveTableCatalog,
+  LiveTableGrid,
   LiveTableMarkdown,
+  LiveTableSchema,
   LiveTotals,
   LiveXbrlQuery,
   SidecarStatus
@@ -83,6 +86,9 @@ export type LiveResult =
   | LiveXbrlQuery
   | LiveChunkStats
   | LiveTableMarkdown
+  | LiveTableCatalog
+  | LiveTableSchema
+  | LiveTableGrid
   | LiveContext
   | LiveSearch
 
@@ -139,6 +145,16 @@ function runLiveCapability(input: RunCapabilityInput): Promise<LiveResult> {
       return api.chunkStats(ref)
     case 'tableMarkdown':
       return api.tableMarkdown(ref)
+    case 'listTables':
+      return api.listTables(ref)
+    case 'describeTable':
+      return api.describeTable({
+        ...ref,
+        tableId: args?.tableId ?? 'statement:income_statement',
+        sampleRows: args?.sampleRows
+      })
+    case 'fetchTable':
+      return api.fetchTable({ ...ref, tableId: args?.tableId ?? 'statement:income_statement' })
     case 'context':
       return api.context(ref)
     case 'search':

@@ -17,7 +17,10 @@ import type {
   LiveSearch,
   LiveSections,
   LiveStructure,
+  LiveTableCatalog,
+  LiveTableGrid,
   LiveTableMarkdown,
+  LiveTableSchema,
   LiveTotals,
   LiveXbrlQuery
 } from '@shared/ipc'
@@ -342,6 +345,162 @@ function SearchView({ search }: { search: LiveSearch }): React.JSX.Element {
   )
 }
 
+function sourceBadge(source: LiveTableCatalog['tables'][number]['source']): React.JSX.Element {
+  return (
+    <Badge color={source === 'statement' ? 'green' : 'gray'} variant="soft" size="1">
+      {source}
+    </Badge>
+  )
+}
+
+function TableCatalogView({ catalog }: { catalog: LiveTableCatalog }): React.JSX.Element {
+  return (
+    <Flex direction="column" gap="2">
+      <Flex gap="2" align="center" wrap="wrap">
+        <Badge variant="soft">{catalog.filing.company}</Badge>
+        <Badge variant="soft" color="gray">
+          {catalog.filing.form} {catalog.filing.periodOfReport}
+        </Badge>
+        <Badge variant="soft">{fmtNum(catalog.tableCount)} tables</Badge>
+      </Flex>
+      {catalog.tables.length > 0 ? (
+        <Table.Root variant="surface" size="1">
+          <Table.Header>
+            <Table.Row>
+              <Table.ColumnHeaderCell>Table id</Table.ColumnHeaderCell>
+              <Table.ColumnHeaderCell>Title</Table.ColumnHeaderCell>
+              <Table.ColumnHeaderCell>Source</Table.ColumnHeaderCell>
+              <Table.ColumnHeaderCell>Section</Table.ColumnHeaderCell>
+              <Table.ColumnHeaderCell>Periods</Table.ColumnHeaderCell>
+              <Table.ColumnHeaderCell>Shape</Table.ColumnHeaderCell>
+              <Table.ColumnHeaderCell justify="end">Numeric %</Table.ColumnHeaderCell>
+              <Table.ColumnHeaderCell>Row labels</Table.ColumnHeaderCell>
+            </Table.Row>
+          </Table.Header>
+          <Table.Body>
+            {catalog.tables.map((d) => (
+              <Table.Row key={d.tableId}>
+                <Table.Cell>
+                  <Text size="1" style={{ fontFamily: 'var(--code-font-family, monospace)' }}>
+                    {d.tableId}
+                  </Text>
+                </Table.Cell>
+                <Table.Cell>{d.title}</Table.Cell>
+                <Table.Cell>{sourceBadge(d.source)}</Table.Cell>
+                <Table.Cell>{d.section}</Table.Cell>
+                <Table.Cell>{d.periods.join(', ')}</Table.Cell>
+                <Table.Cell>
+                  {d.rowCount}×{d.colCount}
+                </Table.Cell>
+                <Table.Cell justify="end">{fmtPct(d.numericDensity)}</Table.Cell>
+                <Table.Cell>
+                  <Text size="1" color="gray">
+                    {d.rowLabelsPreview.join(', ')}
+                  </Text>
+                </Table.Cell>
+              </Table.Row>
+            ))}
+          </Table.Body>
+        </Table.Root>
+      ) : (
+        <EmptyResult label="No tables in this filing." />
+      )}
+    </Flex>
+  )
+}
+
+function TableSchemaView({ schema }: { schema: LiveTableSchema }): React.JSX.Element {
+  return (
+    <Flex direction="column" gap="2">
+      <Flex gap="2" align="center" wrap="wrap">
+        {sourceBadge(schema.source)}
+        <Badge variant="soft" color="gray">
+          unit {schema.unit ?? '—'}
+        </Badge>
+        <Text size="1" color="gray">
+          {schema.rowCount}×{schema.colCount}
+        </Text>
+      </Flex>
+      <Flex gap="1" wrap="wrap">
+        {schema.columns.map((c) => (
+          <Badge key={c.colId} variant="soft">
+            {c.label}
+          </Badge>
+        ))}
+      </Flex>
+      <OutputBlock output={schema.rowLabels.join('\n')} />
+      {schema.sampleRows.length > 0 ? (
+        <Table.Root variant="surface" size="1">
+          <Table.Header>
+            <Table.Row>
+              <Table.ColumnHeaderCell>Row</Table.ColumnHeaderCell>
+              {schema.columns.map((c) => (
+                <Table.ColumnHeaderCell key={c.colId} justify="end">
+                  {c.label}
+                </Table.ColumnHeaderCell>
+              ))}
+            </Table.Row>
+          </Table.Header>
+          <Table.Body>
+            {schema.sampleRows.map((row) => (
+              <Table.Row key={row.rowId}>
+                <Table.Cell>{row.label}</Table.Cell>
+                {row.cells.map((cell) => (
+                  <Table.Cell key={cell.colId} justify="end">
+                    <Text style={{ fontFamily: 'var(--code-font-family, monospace)' }}>
+                      {cell.text}
+                    </Text>
+                  </Table.Cell>
+                ))}
+              </Table.Row>
+            ))}
+          </Table.Body>
+        </Table.Root>
+      ) : null}
+      {schema.markdown ? <OutputBlock output={schema.markdown} /> : null}
+    </Flex>
+  )
+}
+
+function TableGridView({ grid }: { grid: LiveTableGrid }): React.JSX.Element {
+  if (grid.rows.length === 0) return <EmptyResult />
+  return (
+    <Flex direction="column" gap="2">
+      <Table.Root variant="surface" size="1">
+        <Table.Header>
+          <Table.Row>
+            <Table.ColumnHeaderCell>{''}</Table.ColumnHeaderCell>
+            {grid.columns.map((c) => (
+              <Table.ColumnHeaderCell key={c.colId} justify="end">
+                {c.label}
+              </Table.ColumnHeaderCell>
+            ))}
+          </Table.Row>
+        </Table.Header>
+        <Table.Body>
+          {grid.rows.map((row) => (
+            <Table.Row key={row.rowId}>
+              <Table.Cell>{row.label}</Table.Cell>
+              {row.cells.map((cell) => (
+                <Table.Cell key={cell.colId} justify="end">
+                  <Text style={{ fontFamily: 'var(--code-font-family, monospace)' }}>
+                    {cell.text !== '' ? cell.text : fmtNum(cell.value)}
+                  </Text>
+                </Table.Cell>
+              ))}
+            </Table.Row>
+          ))}
+        </Table.Body>
+      </Table.Root>
+      {grid.truncated ? (
+        <Text size="1" color="gray">
+          Truncated: rows or columns were capped.
+        </Text>
+      ) : null}
+    </Flex>
+  )
+}
+
 function EmptyResult({ label = 'No rows returned.' }: { label?: string }): React.JSX.Element {
   return (
     <Text size="1" color="gray">
@@ -393,6 +552,12 @@ export function LiveResultView({ method, result }: LiveResultViewProps): React.J
       return <ChunkStatsView stats={result as LiveChunkStats} />
     case 'tableMarkdown':
       return <OutputBlock output={(result as LiveTableMarkdown).markdown} />
+    case 'listTables':
+      return <TableCatalogView catalog={result as LiveTableCatalog} />
+    case 'describeTable':
+      return <TableSchemaView schema={result as LiveTableSchema} />
+    case 'fetchTable':
+      return <TableGridView grid={result as LiveTableGrid} />
     case 'context':
       return <OutputBlock output={(result as LiveContext).context} />
     case 'search':

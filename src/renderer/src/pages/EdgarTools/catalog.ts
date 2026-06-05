@@ -25,6 +25,8 @@ export interface LiveArgs {
   forms?: string
   limit?: number
   years?: number[]
+  tableId?: string
+  sampleRows?: number
 }
 
 export interface Capability {
@@ -480,6 +482,83 @@ for h in res.results[:3]:
         sidecarEndpoint: 'GET /edgar/search?q={phrase}&forms=10-K&limit=5',
         liveMethod: 'search',
         liveArgs: { query: '"net interest margin"', forms: '10-K', limit: 5 }
+      }
+    ]
+  },
+  {
+    id: 'structured-tables',
+    title: 'Structured Tables (catalog -> describe -> fetch)',
+    summary:
+      'A progressive-disclosure ladder over EVERY table in the filing — the bridge from "tell me about the ' +
+      'business" prose to "what was the number" arithmetic. Step 1 enumerates the filing\'s tables as cheap ' +
+      'descriptors (shape + a row-label preview, NO cell values) so the agent can pick the right one without ' +
+      'paying to materialize them all. Step 2 inspects ONE table\'s schema — its period columns and the full ' +
+      'addressable vocabulary of row labels — plus a few sample rows. Step 3 fetches that table as a fully ' +
+      'addressable multi-period grid (every cell carries both the as-rendered text and a parsed number) — the ' +
+      'clean, structured surface the agent runs math on, instead of guessing over flattened text.',
+    capabilities: [
+      {
+        title: 'Enumerate the filing\'s tables (list_tables — catalog, no cell values)',
+        description:
+          'list_tables walks the parsed filing and returns one cheap descriptor per table: a stable tableId, ' +
+          'title, source (statement vs block), section, the period column headers, the row/col shape, the ' +
+          'first few row labels, and numericDensity (what fraction of data cells parse to a number). It ' +
+          'deliberately carries NO cell values — it is the table of contents the agent scans to choose which ' +
+          'table to drill into, the same way it scans Items before reading a section.',
+        codeExample: `# Statements get stable ids; block tables are 'block:{i}' by parse order.
+catalog = svc.list_tables("AXP", 2022, "10-K")
+print("tables:", catalog.tableCount)
+for d in catalog.tables[:4]:
+    print(f"{d.tableId:28s} {d.rowCount}x{d.colCount}  num={d.numericDensity:.0%}  {d.title}")`,
+        sampleOutput: `tables: 84
+statement:income_statement   40x3   num=86%  Consolidated Statements of Income
+statement:balance_sheet      58x2   num=91%  Consolidated Balance Sheets
+statement:cash_flow          51x3   num=88%  Consolidated Statements of Cash Flows
+block:0                       6x3   num=78%  Total revenues net of interest expense by region`,
+        sidecarEndpoint: 'POST /edgar/listTables  body=FilingRef  -> LiveTableCatalog',
+        liveMethod: 'listTables'
+      },
+      {
+        title: 'Inspect one table\'s schema (describe_table — columns + every row label)',
+        description:
+          'describe_table takes a tableId and returns that table\'s schema: the period columns (colId + label), ' +
+          'the COMPLETE list of row labels (the addressable vocabulary the agent matches a question against), ' +
+          'the row/col shape, and a few full sample rows so you can see the data\'s shape before fetching it ' +
+          'all. For block tables it also returns the faithful to_markdown(); for statements markdown is null. ' +
+          'unit is null in v1 — we do not claim to know the scale.',
+        codeExample: `schema = svc.describe_table("AXP", 2022, "10-K", "statement:income_statement", sample_rows=3)
+print("periods:", schema.periods)            # column header labels
+print("rows:", schema.rowCount, "labels:", schema.rowLabels[:4])
+for r in schema.sampleRows:                   # first N FULL rows (label + cells)
+    print(r.label, "->", [c.text for c in r.cells])`,
+        sampleOutput: `periods: ['2022', '2021', '2020']
+rows: 40 labels: ['Discount revenue', 'Net card fees', 'Service fees and other revenue', 'Total revenues net of interest expense']
+Discount revenue -> ['$30,739', '$24,563', '$19,435']
+Net card fees -> ['$6,070', '$5,195', '$4,664']
+Total revenues net of interest expense -> ['$52,862', '$43,663', '$36,087']`,
+        sidecarEndpoint: 'POST /edgar/describeTable  body=DescribeTableRequest  -> LiveTableSchema',
+        liveMethod: 'describeTable',
+        liveArgs: { tableId: 'statement:income_statement' }
+      },
+      {
+        title: 'Fetch the addressable grid (fetch_table — the multi-period grid the agent computes on)',
+        description:
+          'fetch_table materializes the whole table as a fully addressable multi-period grid: every row has a ' +
+          'stable rowId + label, every cell carries its colId, period, as-rendered text, and a parsed numeric ' +
+          'value (or null). This is the clean structured surface a question like "net profit margin" becomes ' +
+          'exact arithmetic over — two grounded cells by (rowId, colId) — rather than a guess over shredded ' +
+          'text. truncated flags when the row/col caps clipped the table.',
+        codeExample: `grid = svc.fetch_table("AXP", 2022, "10-K", "statement:income_statement")
+print("shape:", grid.rowCount, "x", grid.colCount, "truncated:", grid.truncated)
+# Every cell is addressable: text is faithful, value is the parsed number.
+cell = grid.rows[0].cells[0]
+print(cell.colId, cell.period, repr(cell.text), cell.value)`,
+        sampleOutput: `shape: 40 x 3 truncated: False
+c0 2022 '$30,739' 30739
+# margin = NetIncome / TotalRevenues over grounded cells, not a hallucinated ratio.`,
+        sidecarEndpoint: 'POST /edgar/fetchTable  body=FetchTableRequest  -> LiveTableGrid',
+        liveMethod: 'fetchTable',
+        liveArgs: { tableId: 'statement:income_statement' }
       }
     ]
   }
