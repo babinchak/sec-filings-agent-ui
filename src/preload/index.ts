@@ -47,6 +47,9 @@ const api: Api = {
     xbrlQuery: (ref) => ipcRenderer.invoke(IpcChannels.edgarLive.xbrlQuery, ref),
     chunkStats: (ref) => ipcRenderer.invoke(IpcChannels.edgarLive.chunkStats, ref),
     tableMarkdown: (ref) => ipcRenderer.invoke(IpcChannels.edgarLive.tableMarkdown, ref),
+    listTables: (ref) => ipcRenderer.invoke(IpcChannels.edgarLive.listTables, ref),
+    describeTable: (ref) => ipcRenderer.invoke(IpcChannels.edgarLive.describeTable, ref),
+    fetchTable: (ref) => ipcRenderer.invoke(IpcChannels.edgarLive.fetchTable, ref),
     context: (ref) => ipcRenderer.invoke(IpcChannels.edgarLive.context, ref),
     search: (opts) => ipcRenderer.invoke(IpcChannels.edgarLive.search, opts)
   },

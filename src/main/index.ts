@@ -143,6 +143,18 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.edgarLive.tableMarkdown, (_e, ref: FilingRef) =>
     edgarLive.tableMarkdown(ref)
   )
+  ipcMain.handle(IpcChannels.edgarLive.listTables, (_e, ref: FilingRef) =>
+    edgarLive.listTables(ref)
+  )
+  ipcMain.handle(
+    IpcChannels.edgarLive.describeTable,
+    (_e, ref: FilingRef & { tableId: string; sampleRows?: number }) =>
+      edgarLive.describeTable(ref)
+  )
+  ipcMain.handle(
+    IpcChannels.edgarLive.fetchTable,
+    (_e, ref: FilingRef & { tableId: string }) => edgarLive.fetchTable(ref)
+  )
   ipcMain.handle(IpcChannels.edgarLive.context, (_e, ref: FilingRef) => edgarLive.context(ref))
   ipcMain.handle(
     IpcChannels.edgarLive.search,

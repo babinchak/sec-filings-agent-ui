@@ -13,7 +13,10 @@ import type {
   LiveSearch,
   LiveSections,
   LiveStructure,
+  LiveTableCatalog,
+  LiveTableGrid,
   LiveTableMarkdown,
+  LiveTableSchema,
   LiveTotals,
   LiveXbrlQuery,
   StatementKind
@@ -93,6 +96,20 @@ export function chunkStats(ref: FilingRef): Promise<LiveChunkStats> {
 
 export function tableMarkdown(ref: FilingRef): Promise<LiveTableMarkdown> {
   return sidecarPost<LiveTableMarkdown>('/edgar/tableMarkdown', ref)
+}
+
+export function listTables(ref: FilingRef): Promise<LiveTableCatalog> {
+  return sidecarPost<LiveTableCatalog>('/edgar/listTables', ref)
+}
+
+export function describeTable(
+  ref: FilingRef & { tableId: string; sampleRows?: number }
+): Promise<LiveTableSchema> {
+  return sidecarPost<LiveTableSchema>('/edgar/describeTable', ref)
+}
+
+export function fetchTable(ref: FilingRef & { tableId: string }): Promise<LiveTableGrid> {
+  return sidecarPost<LiveTableGrid>('/edgar/fetchTable', ref)
 }
 
 export function context(ref: FilingRef): Promise<LiveContext> {
