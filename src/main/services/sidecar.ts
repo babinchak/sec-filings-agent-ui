@@ -360,21 +360,39 @@ export async function ensureReady(): Promise<SidecarStatus> {
  * Ensures the sidecar is ready first. On a non-2xx response, surfaces the
  * FastAPI `detail` (or the status text) as the thrown Error message.
  */
-export async function sidecarPost<T>(path: string, body: unknown): Promise<T> {
+export async function sidecarPost<T>(
+  path: string,
+  body: unknown,
+  opts?: { timeoutMs?: number }
+): Promise<T> {
   const ready = await ensureReady()
   // Snapshot the token on the SAME synchronous tick we read `ready.port`, so the
   // header and the port belong to the same launch. If a restart swaps `token`
   // mid-flight, both would otherwise diverge and produce a 401 against the wrong
   // server.
   const sentToken = token
-  const res = await fetch(`http://127.0.0.1:${ready.port}${path}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Sidecar-Token': sentToken
-    },
-    body: JSON.stringify(body ?? {})
-  })
+  // Long-running calls (the agent loop) pass a timeout so a wedged upstream (a
+  // hung Anthropic call) can't leave the renderer spinning forever. Other callers
+  // omit it and keep the previous unbounded behavior.
+  const signal = opts?.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined
+  let res: Response
+  try {
+    res = await fetch(`http://127.0.0.1:${ready.port}${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Sidecar-Token': sentToken
+      },
+      body: JSON.stringify(body ?? {}),
+      signal
+    })
+  } catch (err) {
+    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      const secs = Math.round((opts?.timeoutMs ?? 0) / 1000)
+      throw new Error(`The sidecar request to ${path} timed out after ${secs}s.`)
+    }
+    throw err
+  }
   if (!res.ok) {
     let detail = ''
     try {

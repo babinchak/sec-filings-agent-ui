@@ -18,11 +18,13 @@ import * as sidecar from './services/sidecar'
 import * as edgarLive from './services/edgarLive'
 import * as compute from './services/compute'
 import * as retrieval from './services/retrieval'
+import * as agent from './services/agent'
 import type {
   FilingRef,
   StatementKind,
   RetrievalQueryMode,
-  RetrievalJudgeRequest
+  RetrievalJudgeRequest,
+  AgentAskRequest
 } from '../shared/ipc'
 
 function createWindow(): void {
@@ -148,12 +150,10 @@ function registerIpcHandlers(): void {
   )
   ipcMain.handle(
     IpcChannels.edgarLive.describeTable,
-    (_e, ref: FilingRef & { tableId: string; sampleRows?: number }) =>
-      edgarLive.describeTable(ref)
+    (_e, ref: FilingRef & { tableId: string; sampleRows?: number }) => edgarLive.describeTable(ref)
   )
-  ipcMain.handle(
-    IpcChannels.edgarLive.fetchTable,
-    (_e, ref: FilingRef & { tableId: string }) => edgarLive.fetchTable(ref)
+  ipcMain.handle(IpcChannels.edgarLive.fetchTable, (_e, ref: FilingRef & { tableId: string }) =>
+    edgarLive.fetchTable(ref)
   )
   ipcMain.handle(IpcChannels.edgarLive.context, (_e, ref: FilingRef) => edgarLive.context(ref))
   ipcMain.handle(
@@ -210,6 +210,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.retrieval.judge, (_e, req: RetrievalJudgeRequest) =>
     retrieval.judge(req)
   )
+
+  // --- agent (the e2e finance agent loop) --------------------------------
+  ipcMain.handle(IpcChannels.agent.status, () => agent.status())
+  ipcMain.handle(IpcChannels.agent.ask, (_e, req: AgentAskRequest) => agent.ask(req))
 }
 
 app.whenReady().then(() => {
