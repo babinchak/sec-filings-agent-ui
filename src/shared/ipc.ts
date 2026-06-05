@@ -269,6 +269,89 @@ export interface LiveContext {
   context: string
 }
 
+// ---------------------------------------------------------------------------
+// Progressive-disclosure table ladder: list_tables (catalog, no cells) ->
+// describe_table (columns + all row labels + sample rows) -> fetch_table
+// (fully addressable multi-period grid). tableId is stable: statements use
+// 'statement:<kind>'; block tables use 'block:<i>' (0-based chunked index).
+// ---------------------------------------------------------------------------
+
+/** Where a table came from: a parsed financial statement or a chunked block table. */
+export type TableSource = 'statement' | 'block'
+
+/** One addressable cell. `text` is as-rendered; `value` is the as-printed number or null. */
+export interface LiveTableCell {
+  colId: string
+  period: string
+  text: string
+  value: number | null
+}
+
+/** One period column. `colId` is 'c0','c1',...; `label` is the header. */
+export interface LiveTableColumn {
+  colId: string
+  label: string
+}
+
+/** One row. `rowId` is 'r0','r1',...; `dimension` flags statement dimension rows (block tables: false). */
+export interface LiveTableRow {
+  rowId: string
+  label: string
+  dimension: boolean
+  cells: LiveTableCell[]
+}
+
+/** One catalog entry — table shape and a label preview, but NO cell values. */
+export interface LiveTableDescriptor {
+  tableId: string
+  title: string
+  source: TableSource
+  section: string
+  periods: string[]
+  rowCount: number
+  colCount: number
+  rowLabelsPreview: string[]
+  numericDensity: number
+}
+
+/** list_tables result: every table in one filing, shape-only. `filing` is the citation anchor. */
+export interface LiveTableCatalog {
+  filing: LiveFilingMeta
+  tableCount: number
+  tables: LiveTableDescriptor[]
+}
+
+/** describe_table result: columns + ALL row labels (the addressable vocabulary) + sample rows. */
+export interface LiveTableSchema {
+  tableId: string
+  title: string
+  source: TableSource
+  section: string
+  unit: string | null
+  columns: LiveTableColumn[]
+  periods: string[]
+  rowLabels: string[]
+  rowCount: number
+  colCount: number
+  sampleRows: LiveTableRow[]
+  markdown: string | null
+}
+
+/** fetch_table result: the fully materialized, addressable multi-period grid. */
+export interface LiveTableGrid {
+  tableId: string
+  title: string
+  source: TableSource
+  section: string
+  unit: string | null
+  columns: LiveTableColumn[]
+  periods: string[]
+  rows: LiveTableRow[]
+  rowCount: number
+  colCount: number
+  truncated: boolean
+}
+
 export interface LiveSearchHit {
   score: number
   form: string
@@ -591,6 +674,9 @@ export interface EdgarLiveApi {
   ): Promise<LiveXbrlQuery>
   chunkStats(ref: FilingRef): Promise<LiveChunkStats>
   tableMarkdown(ref: FilingRef): Promise<LiveTableMarkdown>
+  listTables(ref: FilingRef): Promise<LiveTableCatalog>
+  describeTable(ref: FilingRef & { tableId: string; sampleRows?: number }): Promise<LiveTableSchema>
+  fetchTable(ref: FilingRef & { tableId: string }): Promise<LiveTableGrid>
   context(ref: FilingRef): Promise<LiveContext>
   search(opts: { query: string; forms?: string; limit?: number }): Promise<LiveSearch>
 }
@@ -712,6 +798,9 @@ export const IpcChannels = {
     xbrlQuery: 'edgarLive:xbrlQuery',
     chunkStats: 'edgarLive:chunkStats',
     tableMarkdown: 'edgarLive:tableMarkdown',
+    listTables: 'edgarLive:listTables',
+    describeTable: 'edgarLive:describeTable',
+    fetchTable: 'edgarLive:fetchTable',
     context: 'edgarLive:context',
     search: 'edgarLive:search'
   },
