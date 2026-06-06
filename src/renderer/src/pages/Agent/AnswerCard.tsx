@@ -1,12 +1,13 @@
 // The agent's final grounded answer, rendered prominently at the top of the
-// transcript. The answer is Markdown text from the loop, but we add no markdown
-// library — it renders as pre-wrap Text so newlines + spacing survive. Beneath
-// it, the distinct filings the agent touched are listed as citation chips
+// transcript. The answer is Markdown text from the loop, rendered via <Markdown>
+// (react-markdown + GFM → real tables, lists, headings, emphasis). Beneath it,
+// the distinct filings the agent touched are listed as citation chips
 // (company · form · fiscal period · accession) — the provenance anchors.
 
 import { Badge, Card, Code, Flex, Heading, Text } from '@radix-ui/themes'
 import { CheckCircledIcon } from '@radix-ui/react-icons'
 import type { LiveFilingMeta } from '@shared/ipc'
+import { Markdown } from './Markdown'
 
 export interface AnswerCardProps {
   answer: string
@@ -22,9 +23,13 @@ export function AnswerCard({ answer, filings }: AnswerCardProps): React.JSX.Elem
           <Heading size="4">Answer</Heading>
         </Flex>
 
-        <Text size="3" className="agent-pre">
-          {answer.trim().length > 0 ? answer : '(the agent returned an empty answer)'}
-        </Text>
+        {answer.trim().length > 0 ? (
+          <Markdown>{answer}</Markdown>
+        ) : (
+          <Text size="3" color="gray">
+            (the agent returned an empty answer)
+          </Text>
+        )}
 
         {filings.length > 0 ? (
           <Flex direction="column" gap="2">

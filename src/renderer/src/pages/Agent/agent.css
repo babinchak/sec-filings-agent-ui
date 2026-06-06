@@ -47,3 +47,107 @@
 .agent-raw-toggle::-webkit-details-marker {
   display: none;
 }
+
+/* Rendered Markdown (the agent answer + assistant message steps). Plain block
+   elements inherit `color` from the container, so the muted message-step variant
+   recolors the whole block just by adding `.agent-md--muted`. All sizing/spacing
+   uses Radix tokens so it tracks the theme and light/dark. */
+.agent-md {
+  color: var(--gray-12);
+  font-size: var(--font-size-3);
+  line-height: 1.6;
+  word-break: break-word;
+}
+.agent-md--muted {
+  color: var(--gray-11);
+  font-size: var(--font-size-2);
+  line-height: 1.55;
+}
+
+/* No leading/trailing margin so the block sits flush in its card. */
+.agent-md > :first-child {
+  margin-top: 0;
+}
+.agent-md > :last-child {
+  margin-bottom: 0;
+}
+
+.agent-md p {
+  margin: 0 0 0.75em;
+}
+
+.agent-md h1,
+.agent-md h2,
+.agent-md h3,
+.agent-md h4,
+.agent-md h5,
+.agent-md h6 {
+  margin: 1.2em 0 0.5em;
+  line-height: 1.3;
+  font-weight: 700;
+}
+.agent-md h1 {
+  font-size: var(--font-size-6);
+}
+.agent-md h2 {
+  font-size: var(--font-size-5);
+}
+.agent-md h3 {
+  font-size: var(--font-size-4);
+}
+.agent-md h4 {
+  font-size: var(--font-size-3);
+}
+.agent-md h5,
+.agent-md h6 {
+  font-size: var(--font-size-2);
+}
+
+.agent-md ul,
+.agent-md ol {
+  margin: 0 0 0.75em;
+  padding-left: 1.5em;
+}
+.agent-md li {
+  margin: 0.25em 0;
+}
+/* Loose-list items wrap content in <p>; kill its margin so rows stay tight. */
+.agent-md li > p {
+  margin: 0;
+}
+
+.agent-md blockquote {
+  margin: 0 0 0.75em;
+  padding: 0.25em 0 0.25em 1em;
+  border-left: 3px solid var(--gray-a6);
+  color: var(--gray-11);
+}
+
+.agent-md hr {
+  border: none;
+  border-top: 1px solid var(--gray-a6);
+  margin: 1em 0;
+}
+
+/* Inline code is a Radix <Code> chip; fenced/indented code blocks render here. */
+.agent-md-pre {
+  margin: 0 0 0.75em;
+  padding: var(--space-3);
+  background: var(--gray-a3);
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-3);
+  overflow-x: auto;
+}
+.agent-md-codeblock {
+  display: block;
+  font-family: var(--code-font-family, monospace);
+  font-size: var(--font-size-1);
+  line-height: 1.5;
+  white-space: pre;
+  color: var(--gray-12);
+}
+
+/* GFM tables render as a real Radix table; just add bottom rhythm. */
+.agent-md-table {
+  margin: 0 0 0.75em;
+}

@@ -10,6 +10,7 @@ import { Badge, Box, Callout, Card, Code, Flex, Heading, Separator, Text } from 
 import { CheckCircledIcon, CrossCircledIcon, ExclamationTriangleIcon } from '@radix-ui/react-icons'
 import type { AgentRunResult, AgentStopReason } from '@shared/ipc'
 import { AnswerCard } from './AnswerCard'
+import { Markdown } from './Markdown'
 import { ToolStepCard } from './ToolStepCard'
 
 const STOP: Record<AgentStopReason, { color: 'green' | 'amber' | 'red'; label: string }> = {
@@ -59,9 +60,9 @@ export function Transcript({ run }: { run: AgentRunResult }): React.JSX.Element 
           <Flex direction="column" gap="3">
             {run.steps.map((step, i) =>
               step.kind === 'message' ? (
-                <Text key={`m-${i}`} size="2" color="gray" className="agent-pre">
+                <Markdown key={`m-${i}`} className="agent-md--muted">
                   {step.text}
-                </Text>
+                </Markdown>
               ) : (
                 <ToolStepCard key={step.callId} step={step} />
               )
